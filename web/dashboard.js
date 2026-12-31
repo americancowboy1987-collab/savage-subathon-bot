@@ -17,6 +17,8 @@ const overlayFontStacks = {
 const timeIncrementFields = new Set([
   "follow_seconds",
   "subscription_seconds",
+  "tier2_subscription_seconds",
+  "tier3_subscription_seconds",
   "gift_subscription_seconds",
   "bits_seconds_per_unit",
   "raid_seconds_per_viewer",
@@ -25,6 +27,8 @@ const timeIncrementFields = new Set([
 let toastTimer;
 let currentSettingsSignature;
 let csrfToken = "";
+let supportsCustomFonts = false;
+let customFontName = "";
 
 function showToast(message) {
   const toast = byId("toast");
@@ -66,7 +70,11 @@ function renderConnection(connection) {
   warning.textContent = warnings.join(" · ");
   warning.classList.toggle("hidden", warnings.length === 0);
   const needsChatPermission = warnings.some((item) => item.includes("broadcaster chat commands"));
-  byId("connect-button").classList.toggle("hidden", connected && !needsChatPermission);
+  const needsHypeTrainPermission = warnings.some((item) => item.includes("Hype Train EventSub"));
+  byId("connect-button").classList.toggle(
+    "hidden",
+    connected && !needsChatPermission && !needsHypeTrainPermission,
+  );
 }
 
 function renderTimer(timer, settings) {
@@ -88,6 +96,7 @@ function renderTimer(timer, settings) {
     }
     form.elements.overlay_color.value = settings.overlay.color;
     form.elements.overlay_font.value = settings.overlay.font;
+    form.elements.hype_train_2x_enabled.checked = settings.hype_train_2x_enabled;
   }
 }
 
@@ -131,9 +140,26 @@ function renderEvents(events) {
 
 function render(state) {
   csrfToken = state.csrf_token || csrfToken;
+  if (state.features) {
+    supportsCustomFonts = state.features.custom_fonts === true;
+  }
+  if (state.profile && typeof state.profile.overlay_font_name === "string") {
+    customFontName = state.profile.overlay_font_name;
+  }
+  byId("custom-font-controls").classList.toggle("hidden", !supportsCustomFonts);
+  const customFontOption = byId("custom-font-option");
+  customFontOption.disabled = !customFontName;
+  customFontOption.textContent = customFontName
+    ? `Uploaded: ${customFontName}`
+    : "Upload a font first";
   renderConnection(state.connection);
   renderTimer(state.timer, state.settings);
   renderEvents(state.latest_events || []);
+  byId("hype-train-status").textContent = state.hype_train_active
+    ? state.settings.hype_train_2x_enabled
+      ? "Hype Train active — eligible Twitch events add 2× time."
+      : "Hype Train detected — the 2× setting is turned off."
+    : "No Hype Train is active. Eligible event time is normal.";
   if (state.profile) {
     byId("connection-title").textContent = `@${state.profile.display_name || state.profile.login}`;
   }
@@ -172,6 +198,32 @@ byId("disconnect-button").addEventListener("click", async () => {
     await post("/api/disconnect");
     showToast("Twitch disconnected.");
   } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("upload-font-button").addEventListener("click", async () => {
+  const file = byId("custom-font-file").files[0];
+  if (!file) {
+    showToast("Choose a font file first.");
+    return;
+  }
+  const formData = new FormData();
+  formData.append("font", file);
+  try {
+    const response = await fetch("/api/overlay/font", {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
+      body: formData,
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Font upload failed.");
+    byId("custom-font-file").value = "";
+    byId("custom-font-message").textContent = `${payload.filename} uploaded and applied.`;
+    currentSettingsSignature = null;
+    await refresh();
+  } catch (error) {
+    byId("custom-font-message").textContent = error.message;
     showToast(error.message);
   }
 });
@@ -220,6 +272,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
     for (const name of [
       "follows",
       "subscriptions",
+      "tier2_subscriptions",
+      "tier3_subscriptions",
       "gift_subscriptions",
       "bits",
       "raids",
@@ -230,6 +284,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
     for (const name of [
       "follow_seconds",
       "subscription_seconds",
+      "tier2_subscription_seconds",
+      "tier3_subscription_seconds",
       "gift_subscription_seconds",
       "raid_seconds_per_viewer",
       "raid_max_seconds",
@@ -240,6 +296,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
       start_seconds: valueAsInt(form, "start_minutes") * 60,
       events,
       increments,
+      hype_train_2x_enabled: form.elements.hype_train_2x_enabled.checked,
       overlay: {
         color: form.elements.overlay_color.value,
         font: form.elements.overlay_font.value,

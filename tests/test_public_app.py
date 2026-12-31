@@ -1,3 +1,4 @@
+from io import BytesIO
 import os
 import tempfile
 import unittest
@@ -67,7 +68,7 @@ class PublicAppTests(unittest.TestCase):
         self.assertEqual(first_state["timer"]["remaining_seconds"], 3900)
         self.assertEqual(second_state["timer"]["remaining_seconds"], 3600)
         self.assertNotIn("youtube_connection", first_state)
-        self.assertNotIn("features", first_state)
+        self.assertEqual(first_state["features"], {"custom_fonts": True})
         self.assertNotEqual(first_state["overlay_url"], second_state["overlay_url"])
 
     def test_dashboard_uses_minutes_and_has_no_youtube_controls(self) -> None:
@@ -80,8 +81,14 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b'name="start_minutes"', response.data)
         self.assertIn(b"minutes</small>", response.data)
         self.assertIn(b"minutes each", response.data)
+        self.assertIn(b"Tier 2 subscriptions", response.data)
+        self.assertIn(b"Tier 3 subscriptions", response.data)
+        self.assertIn(b'name="tier2_subscription_seconds"', response.data)
+        self.assertIn(b'name="tier3_subscription_seconds"', response.data)
         self.assertIn(b"minutes / viewer", response.data)
         self.assertIn(b"raid cap (minutes)", response.data)
+        self.assertIn(b'name="hype_train_2x_enabled" type="checkbox"', response.data)
+        self.assertIn(b"Hype Trains are detected automatically", response.data)
         self.assertIn(b'name="overlay_color" type="color"', response.data)
         self.assertIn(b'name="overlay_font"', response.data)
         response.close()
@@ -120,12 +127,36 @@ class PublicAppTests(unittest.TestCase):
             json={"seconds": 300},
             headers={"X-CSRF-Token": "wrong-token"},
         )
+        font_response = self.client.post(
+            "/api/overlay/font",
+            base_url=self.base_url,
+            data={"font": (BytesIO(b"\x00\x01\x00\x00font"), "font.ttf")},
+            headers={"X-CSRF-Token": "wrong-token"},
+        )
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(font_response.status_code, 403)
         self.assertEqual(
             self.client.get("/api/state", base_url=self.base_url).get_json()["timer"]["remaining_seconds"],
             3600,
         )
+        response.close()
+        font_response.close()
+
+    def test_custom_font_upload_rejects_files_over_size_limit(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+
+        with patch.object(public_app, "FONT_UPLOAD_MAX_BYTES", 4):
+            response = self.client.post(
+                "/api/overlay/font",
+                base_url=self.base_url,
+                data={"font": (BytesIO(b"\x00\x01\x00\x00x"), "large.ttf")},
+                headers={"X-CSRF-Token": "csrf-one"},
+            )
+
+        self.assertEqual(response.status_code, 413)
+        self.assertNotIn("overlay_font_sha256", public_app._load_profile("1001"))
+        response.close()
 
     def test_overlay_url_exposes_only_overlay_state(self) -> None:
         self._sign_in(self.client, "1001", "csrf-one")
@@ -146,7 +177,7 @@ class PublicAppTests(unittest.TestCase):
         payload = response.get_json()
         self.assertEqual(
             set(payload),
-            {"timer", "settings", "latest_events", "streamer_name"},
+            {"timer", "settings", "latest_events", "streamer_name", "custom_font_url"},
         )
         self.assertEqual(set(payload["settings"]), {"start_seconds", "overlay"})
         self.assertEqual(
@@ -154,12 +185,62 @@ class PublicAppTests(unittest.TestCase):
             {"color": "#F04A88", "font": "Georgia"},
         )
         self.assertEqual(payload["streamer_name"], "Streamer 1001")
+        self.assertIsNone(payload["custom_font_url"])
         self.assertEqual(
             self.client.get(
                 f"/api/overlay/2002/{signature}", base_url=self.base_url
             ).status_code,
             404,
         )
+
+    def test_custom_font_upload_is_validated_scoped_and_applied(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+        font_data = b"\x00\x01\x00\x00" + b"test-font-data"
+
+        response = self.client.post(
+            "/api/overlay/font",
+            base_url=self.base_url,
+            data={"font": (BytesIO(font_data), "My Custom Font.ttf")},
+            headers={"X-CSRF-Token": "csrf-one"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        profile = public_app._load_profile("1001")
+        self.assertEqual(profile["overlay_font_name"], "My_Custom_Font.ttf")
+        self.assertEqual(
+            public_app._get_state("1001").snapshot()["settings"]["overlay"]["font"],
+            "custom",
+        )
+        signature = public_app._overlay_signature("1001")
+        overlay_state = self.client.get(
+            f"/api/overlay/1001/{signature}", base_url=self.base_url
+        ).get_json()
+        font_response = self.client.get(
+            overlay_state["custom_font_url"], base_url=self.base_url
+        )
+
+        self.assertEqual(font_response.status_code, 200)
+        self.assertEqual(font_response.mimetype, "font/ttf")
+        self.assertEqual(font_response.data, font_data)
+        font_response.close()
+        response.close()
+
+    def test_custom_font_upload_rejects_invalid_font_data(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+
+        response = self.client.post(
+            "/api/overlay/font",
+            base_url=self.base_url,
+            data={"font": (BytesIO(b"not-a-font"), "fake.ttf")},
+            headers={"X-CSRF-Token": "csrf-one"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.client.get("/api/state", base_url=self.base_url).get_json()["profile"]["overlay_font_name"],
+            "",
+        )
+        response.close()
 
     def test_twitch_sign_in_uses_one_time_oauth_state(self) -> None:
         with patch.object(public_app, "TWITCH_CLIENT_ID", "test-client-id"):
@@ -170,6 +251,7 @@ class PublicAppTests(unittest.TestCase):
         query = parse_qs(authorization.query)
         self.assertEqual(query["redirect_uri"], [public_app.TWITCH_REDIRECT_URI])
         self.assertEqual(query["scope"], [" ".join(public_app.SCOPE_VALUES)])
+        self.assertIn("channel:read:hype_train", public_app.SCOPE_VALUES)
         self.assertTrue(query["state"][0])
 
         rejected = self.client.get(

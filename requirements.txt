@@ -1,4 +1,4 @@
-twitchAPI>=4.5,<5
+twitchAPI>=4.6.1,<5
 Flask>=3.0,<4
 cryptography>=42,<47
 waitress>=3,<4

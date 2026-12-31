@@ -5,6 +5,7 @@ const alertElement = document.getElementById("overlay-alert");
 const overlayElement = document.querySelector(".overlay");
 let latestState;
 let displayedAlertTime = 0;
+let loadedCustomFontUrl = "";
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds || 0));
@@ -17,7 +18,21 @@ function formatTime(seconds) {
 function render(state) {
   latestState = state;
   const appearance = state.settings.overlay;
-  const font = overlayFontStacks[appearance.font] || overlayFontStacks.Impact;
+  let font = overlayFontStacks[appearance.font] || overlayFontStacks.Impact;
+  if (appearance.font === "custom" && state.custom_font_url) {
+    font = `"SavageOverlayUploaded", ${overlayFontStacks.Impact}`;
+    if (loadedCustomFontUrl !== state.custom_font_url) {
+      loadedCustomFontUrl = state.custom_font_url;
+      new FontFace(
+        "SavageOverlayUploaded",
+        `url("${state.custom_font_url}")`,
+      ).load().then((fontFace) => {
+        document.fonts.add(fontFace);
+      }).catch((error) => {
+        console.error("Could not load uploaded overlay font", error);
+      });
+    }
+  }
   overlayElement.style.setProperty("--overlay-color", appearance.color);
   overlayElement.style.setProperty("--overlay-font", font);
   timerElement.textContent = formatTime(state.timer.remaining_seconds);

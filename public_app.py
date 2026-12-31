@@ -31,6 +31,7 @@ from flask import (
     url_for,
 )
 from waitress import serve
+from werkzeug.utils import secure_filename
 
 import app as core
 
@@ -49,10 +50,24 @@ TWITCH_REDIRECT_URI = os.environ.get(
 SCOPE_VALUES = [
     "moderator:read:followers",
     "channel:read:subscriptions",
+    "channel:read:hype_train",
     "bits:read",
     "user:read:chat",
 ]
 USER_ID_PATTERN = re.compile(r"^[0-9]{1,24}$")
+FONT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024
+FONT_MIME_TYPES = {
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
+FONT_SIGNATURES = {
+    ".ttf": {b"\x00\x01\x00\x00", b"true"},
+    ".otf": {b"OTTO", b"\x00\x01\x00\x00"},
+    ".woff": {b"wOFF"},
+    ".woff2": {b"wOF2"},
+}
 
 app = Flask(__name__, template_folder=str(WEB_ROOT), static_folder=None)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
@@ -61,7 +76,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=PUBLIC_BASE_URL.startswith("https://"),
     SESSION_COOKIE_SAMESITE="Lax",
     PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,
-    MAX_CONTENT_LENGTH=64 * 1024,
+    MAX_CONTENT_LENGTH=FONT_UPLOAD_MAX_BYTES + 64 * 1024,
 )
 
 STATE_LOCK = threading.RLock()
@@ -283,7 +298,41 @@ def _overlay_display_name(user_id: str) -> str:
     return "Streamer"
 
 
-def _overlay_state(state: dict[str, Any], streamer_name: str) -> dict[str, Any]:
+def _overlay_font_path(
+    user_id: str, profile: dict[str, Any] | None = None
+) -> Path | None:
+    profile = profile if profile is not None else _load_profile(user_id)
+    extension = profile.get("overlay_font_extension")
+    digest = profile.get("overlay_font_sha256")
+    if (
+        not isinstance(extension, str)
+        or extension not in FONT_MIME_TYPES
+        or not isinstance(digest, str)
+        or re.fullmatch(r"[a-f0-9]{64}", digest) is None
+    ):
+        return None
+    return _user_dir(user_id) / f"overlay-font-{digest}{extension}"
+
+
+def _overlay_font_url(user_id: str, signature: str) -> str | None:
+    profile = _load_profile(user_id)
+    font_path = _overlay_font_path(user_id, profile)
+    digest = profile.get("overlay_font_sha256")
+    if (
+        font_path is None
+        or not font_path.is_file()
+        or not isinstance(digest, str)
+        or re.fullmatch(r"[a-f0-9]{64}", digest) is None
+    ):
+        return None
+    return f"/overlay-font/{user_id}/{signature}?v={digest[:16]}"
+
+
+def _overlay_state(
+    state: dict[str, Any],
+    streamer_name: str,
+    custom_font_url: str | None,
+) -> dict[str, Any]:
     return {
         "timer": state["timer"],
         "settings": {
@@ -292,6 +341,7 @@ def _overlay_state(state: dict[str, Any], streamer_name: str) -> dict[str, Any]:
         },
         "latest_events": state["latest_events"],
         "streamer_name": streamer_name,
+        "custom_font_url": custom_font_url,
     }
 
 
@@ -329,10 +379,16 @@ def add_security_headers(response: Response) -> Response:
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data:; connect-src 'self'; base-uri 'self'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'",
     )
     return response
+
+
+@app.errorhandler(413)
+def request_too_large(error: Exception):
+    logging.warning("Rejected request exceeding the upload size limit: %s", error)
+    return jsonify(error="Font uploads must be 5 MB or smaller."), 413
 
 
 @app.get("/")
@@ -437,8 +493,14 @@ def api_state():
     state["profile"] = {
         "login": profile.get("login", ""),
         "display_name": profile.get("display_name", ""),
+        "overlay_font_name": (
+            profile.get("overlay_font_name", "")
+            if isinstance(profile.get("overlay_font_name", ""), str)
+            else ""
+        ),
     }
     state["csrf_token"] = session.get("csrf_token", "")
+    state["features"] = {"custom_fonts": True}
     state["overlay_url"] = (
         f"{PUBLIC_BASE_URL}/overlay/{user_id}/{_overlay_signature(user_id)}"
     )
@@ -546,10 +608,76 @@ def api_settings():
     user_id = _require_user_id()
     _require_csrf()
     try:
-        _get_state(user_id).update_settings(_post_json())
+        settings = _post_json()
+        overlay_settings = settings.get("overlay", {})
+        if (
+            isinstance(overlay_settings, dict)
+            and overlay_settings.get("font") == "custom"
+        ):
+            font_path = _overlay_font_path(user_id)
+            if font_path is None or not font_path.is_file():
+                return jsonify(error="Upload a custom font before selecting it."), 400
+        _get_state(user_id).update_settings(settings)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     return jsonify(ok=True)
+
+
+@app.post("/api/overlay/font")
+def api_upload_overlay_font():
+    user_id = _require_user_id()
+    _require_csrf()
+    uploaded_file = request.files.get("font")
+    if uploaded_file is None:
+        return jsonify(error="Choose a font file to upload."), 400
+
+    filename = secure_filename(uploaded_file.filename or "")
+    extension = Path(filename).suffix.lower()
+    if not filename or extension not in FONT_MIME_TYPES:
+        return jsonify(error="Use a .ttf, .otf, .woff, or .woff2 font file."), 400
+
+    font_data = uploaded_file.stream.read(FONT_UPLOAD_MAX_BYTES + 1)
+    if not font_data:
+        return jsonify(error="The selected font file is empty."), 400
+    if len(font_data) > FONT_UPLOAD_MAX_BYTES:
+        return jsonify(error="Font uploads must be 5 MB or smaller."), 413
+    if font_data[:4] not in FONT_SIGNATURES[extension]:
+        return jsonify(error="The file does not appear to be a valid font of that type."), 400
+
+    user_dir = _user_dir(user_id)
+    profile = _load_profile(user_id)
+    previous_font_path = _overlay_font_path(user_id, profile)
+    digest = hashlib.sha256(font_data).hexdigest()
+    font_path = user_dir / f"overlay-font-{digest}{extension}"
+    temporary_path = user_dir / f"overlay-font-{secrets.token_hex(8)}.tmp"
+    try:
+        user_dir.mkdir(parents=True, exist_ok=True)
+        temporary_path.write_bytes(font_data)
+        os.replace(temporary_path, font_path)
+        profile.update({
+            "overlay_font_name": filename,
+            "overlay_font_extension": extension,
+            "overlay_font_sha256": digest,
+        })
+        _save_profile(user_id, profile)
+    except OSError as exc:
+        logging.error("Could not save uploaded overlay font for account %s: %s", user_id, exc)
+        for path in (temporary_path, font_path):
+            if path != previous_font_path:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as cleanup_exc:
+                    logging.error("Could not remove incomplete font upload: %s", cleanup_exc)
+        return jsonify(error="The font file could not be saved."), 500
+
+    if previous_font_path is not None and previous_font_path != font_path:
+        try:
+            previous_font_path.unlink(missing_ok=True)
+        except OSError as exc:
+            logging.warning("Could not remove previous overlay font for account %s: %s", user_id, exc)
+
+    _get_state(user_id).update_settings({"overlay": {"font": "custom"}})
+    return jsonify(ok=True, filename=filename)
 
 
 @app.get("/overlay/<user_id>/<signature>")
@@ -563,6 +691,23 @@ def overlay(user_id: str, signature: str):
     return Response(rendered, mimetype="text/html")
 
 
+@app.get("/overlay-font/<user_id>/<signature>")
+def overlay_font(user_id: str, signature: str):
+    if not _valid_overlay(user_id, signature):
+        abort(404)
+    profile = _load_profile(user_id)
+    font_path = _overlay_font_path(user_id, profile)
+    if font_path is None or not font_path.is_file():
+        abort(404)
+    extension = profile["overlay_font_extension"]
+    return send_from_directory(
+        font_path.parent,
+        font_path.name,
+        mimetype=FONT_MIME_TYPES[extension],
+        max_age=31536000,
+    )
+
+
 @app.get("/api/overlay/<user_id>/<signature>")
 def api_overlay_state(user_id: str, signature: str):
     if not _valid_overlay(user_id, signature):
@@ -570,6 +715,7 @@ def api_overlay_state(user_id: str, signature: str):
     return jsonify(_overlay_state(
         _get_state(user_id).snapshot(),
         _overlay_display_name(user_id),
+        _overlay_font_url(user_id, signature),
     ))
 
 
@@ -578,7 +724,6 @@ def overlay_events(user_id: str, signature: str):
     if not _valid_overlay(user_id, signature):
         abort(404)
     state = _get_state(user_id)
-    streamer_name = _overlay_display_name(user_id)
     client: queue.Queue[str] = queue.Queue(maxsize=1)
     client.put_nowait(json.dumps(state.snapshot(), separators=(",", ":")))
     with EVENT_CLIENTS_LOCK:
@@ -588,7 +733,13 @@ def overlay_events(user_id: str, signature: str):
         try:
             while True:
                 try:
-                    yield f"data: {json.dumps(_overlay_state(json.loads(client.get(timeout=15)), streamer_name))}\n\n"
+                    current_state = json.loads(client.get(timeout=15))
+                    overlay_state = _overlay_state(
+                        current_state,
+                        _overlay_display_name(user_id),
+                        _overlay_font_url(user_id, signature),
+                    )
+                    yield f"data: {json.dumps(overlay_state)}\n\n"
                 except queue.Empty:
                     yield ": keep-alive\n\n"
         except GeneratorExit:

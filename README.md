@@ -45,7 +45,9 @@ The local app supports broadcaster-only `!pause` and `!resume` commands in Twitc
 ## Timer behavior
 
 - Start, pause, reset, and manually add time from the dashboard.
-- Configure the starting timer and time added for each supported Twitch event using minutes.
+- Configure the starting timer and time added for each supported Twitch event using minutes. Tier 1, Tier 2, and Tier 3 subscription events have separate increments; gifted subscriptions use their own increment.
+- Optionally double all Twitch event time while a Hype Train is active. The bot detects Hype Trains automatically; reconnect Twitch once after updating to grant the required `channel:read:hype_train` permission.
+- In the public dashboard, customize the OBS overlay accent color and font, or upload one custom TTF, OTF, WOFF, or WOFF2 font file up to 5 MB per Twitch account.
 - Follow time is awarded once per Twitch user ID and remembered across restarts. Twitch follow history from before this tracking is enabled cannot be identified retroactively.
 - Tier 1, Tier 2, and Tier 3 subscriptions are labeled separately; gifted subscriptions are counted from Twitch gift events and attributed to the gifter when Twitch provides a name.
 - Bits add time in configured minute units per 100 Bits.

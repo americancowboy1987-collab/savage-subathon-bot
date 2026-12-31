@@ -93,7 +93,10 @@ input:focus { border-color: var(--blue-dark); }
 .appearance-controls { display: flex; flex-wrap: wrap; gap: 16px; }
 .appearance-field { display: grid; gap: 7px; color: #d7e4da; font-size: 12px; }
 input[type="color"] { width: 52px; height: 36px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #0b1422; }
+input[type="file"] { max-width: 260px; color: var(--muted); font-size: 11px; }
 select { min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: #0b1422; font-size: 12px; }
+.custom-font-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
+.custom-font-controls .muted { margin: 0; }
 .rule-list { display: grid; }
 .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: 1px solid rgba(38, 55, 46, .72); color: #d7e4da; font-size: 12px; }
 .rule-toggle { display: flex; align-items: center; gap: 9px; min-width: 145px; }

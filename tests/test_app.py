@@ -59,6 +59,12 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
 
     def test_tier_two_and_three_subscriptions_are_labeled_correctly(self) -> None:
+        self.state.update_settings({
+            "increments": {
+                "tier2_subscription_seconds": 120,
+                "tier3_subscription_seconds": 180,
+            },
+        })
         for tier, expected_label in (
             ("2000", "Tier 2 subscription"),
             ("3000", "Tier 3 subscription"),
@@ -74,6 +80,10 @@ class SubathonStateTests(unittest.TestCase):
 
         events = self.state.snapshot()["latest_events"]
         self.assertEqual(len(events), 2)
+        self.assertEqual(
+            self.state.snapshot()["timer"]["remaining_seconds"],
+            3900,
+        )
         self.assertTrue(all(event["user"] == "Subscriber" for event in events))
 
     def test_gifted_subscriptions_are_counted_once_with_gifter_and_tier(self) -> None:
@@ -91,6 +101,81 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["timer"]["remaining_seconds"], 5400)
         self.assertEqual(snapshot["latest_events"][0]["label"], "3 Tier 2 gifted subscriptions")
         self.assertEqual(snapshot["latest_events"][0]["user"], "GiftGiver")
+
+    def test_tier_subscription_events_can_be_disabled_independently(self) -> None:
+        self.state.update_settings({
+            "events": {"tier2_subscriptions": False},
+        })
+        app._record_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=False, tier="2000", user_name="Subscriber"),
+        )
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
+
+        app._record_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=False, tier="3000", user_name="Subscriber"),
+        )
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 4200)
+
+    def test_hype_train_doubles_twitch_events_only_while_active_and_enabled(self) -> None:
+        self.state.update_settings({"hype_train_2x_enabled": True})
+        self.state.set_hype_train_active("train-1")
+
+        app._record_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=False, tier="1000", user_name="Subscriber"),
+        )
+        active_event = self.state.snapshot()["latest_events"][0]
+        self.assertEqual(active_event["seconds_added"], 1200)
+        self.assertEqual(
+            active_event["label"],
+            "Tier 1 subscription (Hype Train 2×)",
+        )
+
+        self.assertTrue(self.state.end_hype_train("train-1"))
+        app._record_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=False, tier="1000", user_name="Subscriber"),
+        )
+        self.state.add_time(120, "Manual time added")
+        snapshot = self.state.snapshot()
+
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 5520)
+        self.assertEqual(snapshot["latest_events"][0]["seconds_added"], 120)
+        self.assertFalse(snapshot["hype_train_active"])
+
+    def test_hype_train_state_sync_does_not_override_newer_eventsub_event(self) -> None:
+        revision = self.state.hype_train_revision()
+        self.state.set_hype_train_active("new-train")
+
+        self.assertFalse(self.state.sync_hype_train_active(None, revision))
+        self.assertFalse(self.state.end_hype_train("old-train"))
+        self.assertTrue(self.state.snapshot()["hype_train_active"])
+        self.assertTrue(self.state.end_hype_train("new-train"))
+        self.assertFalse(self.state.snapshot()["hype_train_active"])
+
+    def test_hype_train_multiplier_setting_persists_but_active_train_does_not(self) -> None:
+        self.state.update_settings({"hype_train_2x_enabled": True})
+        self.state.set_hype_train_active("train-1")
+
+        restored = app.SubathonState(self.state_path)
+
+        self.assertTrue(restored.snapshot()["settings"]["hype_train_2x_enabled"])
+        self.assertFalse(restored.snapshot()["hype_train_active"])
+
+    def test_follow_time_is_doubled_during_enabled_hype_train(self) -> None:
+        self.state.update_settings({"hype_train_2x_enabled": True})
+        self.state.set_hype_train_active("train-1")
+
+        app._record_follow_event(
+            self.state,
+            SimpleNamespace(user_id="54321", user_name="Follower"),
+        )
+        event = self.state.snapshot()["latest_events"][0]
+
+        self.assertEqual(event["seconds_added"], 120)
+        self.assertEqual(event["label"], "New follower (Hype Train 2×)")
 
     def test_broadcaster_chat_commands_are_owner_only(self) -> None:
         self.state.start()
@@ -145,6 +230,9 @@ class SubathonStateTests(unittest.TestCase):
                 "start_seconds": 7200,
                 "events": {"follows": "yes"},
             })
+        self.assertEqual(self.state.snapshot()["settings"], original)
+        with self.assertRaises(ValueError):
+            self.state.update_settings({"hype_train_2x_enabled": "yes"})
         self.assertEqual(self.state.snapshot()["settings"], original)
 
 

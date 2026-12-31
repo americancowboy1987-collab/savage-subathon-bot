@@ -84,8 +84,16 @@
               <span class="input-with-unit"><input name="follow_seconds" type="number" min="0" max="1440" step="any"><small>minutes</small></span>
             </label>
             <label class="rule-row">
-              <span class="rule-toggle"><input name="subscriptions" type="checkbox"><span>Subscriptions</span></span>
+              <span class="rule-toggle"><input name="subscriptions" type="checkbox"><span>Tier 1 subscriptions</span></span>
               <span class="input-with-unit"><input name="subscription_seconds" type="number" min="0" max="1440" step="any"><small>minutes each</small></span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="tier2_subscriptions" type="checkbox"><span>Tier 2 subscriptions</span></span>
+              <span class="input-with-unit"><input name="tier2_subscription_seconds" type="number" min="0" max="1440" step="any"><small>minutes each</small></span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="tier3_subscriptions" type="checkbox"><span>Tier 3 subscriptions</span></span>
+              <span class="input-with-unit"><input name="tier3_subscription_seconds" type="number" min="0" max="1440" step="any"><small>minutes each</small></span>
             </label>
             <label class="rule-row">
               <span class="rule-toggle"><input name="gift_subscriptions" type="checkbox"><span>Gift subscriptions</span></span>
@@ -106,6 +114,11 @@
                 <span class="input-with-unit"><input name="raid_max_seconds" type="number" min="0" max="1440" step="any"><small>raid cap (minutes)</small></span>
               </span>
             </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="hype_train_2x_enabled" type="checkbox"><span>Double event time during Hype Trains</span></span>
+              <span class="muted">2× while active</span>
+            </label>
+            <p id="hype-train-status" class="muted">Hype Trains are detected automatically. Reconnect Twitch after updating to grant access.</p>
           </div>
           <div class="overlay-appearance">
             <p class="eyebrow">OBS OVERLAY</p>
@@ -122,8 +135,17 @@
                   <option value="Georgia">Georgia</option>
                   <option value="Verdana">Verdana</option>
                   <option value="Courier New">Courier New</option>
+                  <option id="custom-font-option" value="custom" disabled>Upload a font first</option>
                 </select>
               </label>
+            </div>
+            <div id="custom-font-controls" class="custom-font-controls hidden">
+              <label class="appearance-field">
+                <span>Upload your font</span>
+                <input id="custom-font-file" type="file" accept=".ttf,.otf,.woff,.woff2">
+              </label>
+              <button id="upload-font-button" class="button button-quiet" type="button">Upload font</button>
+              <p id="custom-font-message" class="muted" aria-live="polite">TTF, OTF, WOFF, or WOFF2 · up to 5 MB</p>
             </div>
           </div>
           <div class="form-footer">

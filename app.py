@@ -10,12 +10,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from twitchAPI.eventsub.websocket import EventSubWebsocket
 from twitchAPI.oauth import UserAuthenticator
 from twitchAPI.twitch import Twitch
-from twitchAPI.type import AuthScope
+from twitchAPI.type import AuthScope, TwitchAPIException
 
 
 ROOT = Path(__file__).resolve().parent
@@ -25,10 +27,11 @@ STATE_PATH = DATA_ROOT / "state.json"
 HOST = "127.0.0.1"
 PORT = 8765
 MAX_EVENT_SECONDS = 24 * 60 * 60
-OVERLAY_FONTS = {"Impact", "Arial", "Georgia", "Verdana", "Courier New"}
+OVERLAY_FONTS = {"Impact", "Arial", "Georgia", "Verdana", "Courier New", "custom"}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "start_seconds": 3600,
+    "hype_train_2x_enabled": False,
     "overlay": {
         "color": "#78A9FF",
         "font": "Impact",
@@ -36,6 +39,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "events": {
         "follows": True,
         "subscriptions": True,
+        "tier2_subscriptions": True,
+        "tier3_subscriptions": True,
         "gift_subscriptions": True,
         "bits": True,
         "raids": True,
@@ -43,6 +48,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "increments": {
         "follow_seconds": 60,
         "subscription_seconds": 600,
+        "tier2_subscription_seconds": 600,
+        "tier3_subscription_seconds": 600,
         "gift_subscription_seconds": 600,
         "bits_per_unit": 100,
         "bits_seconds_per_unit": 60,
@@ -76,6 +83,8 @@ class SubathonState:
         self.running = False
         self.remaining_seconds = DEFAULT_SETTINGS["start_seconds"]
         self.ends_at: float | None = None
+        self.active_hype_train_id: str | None = None
+        self._hype_train_revision = 0
         self.latest_events: list[dict[str, Any]] = []
         self.seen_follower_ids: set[str] = set()
         self.connection: dict[str, Any] = {
@@ -106,6 +115,9 @@ class SubathonState:
                 MAX_EVENT_SECONDS,
                 "start_seconds",
             )
+            hype_train_2x_enabled = saved_settings.get("hype_train_2x_enabled")
+            if isinstance(hype_train_2x_enabled, bool):
+                self.settings["hype_train_2x_enabled"] = hype_train_2x_enabled
             for name in self.settings["events"]:
                 value = saved_settings.get("events", {}).get(name)
                 if isinstance(value, bool):
@@ -233,6 +245,7 @@ class SubathonState:
                     "ends_at": self.ends_at,
                 },
                 "settings": json.loads(json.dumps(self.settings)),
+                "hype_train_active": self.active_hype_train_id is not None,
                 "latest_events": list(self.latest_events),
                 "connection": json.loads(json.dumps(self.connection)),
             }
@@ -262,6 +275,10 @@ class SubathonState:
                 updated["start_seconds"] = self._bounded_int(
                     data["start_seconds"], 60, MAX_EVENT_SECONDS, "start_seconds"
                 )
+            if "hype_train_2x_enabled" in data:
+                if not isinstance(data["hype_train_2x_enabled"], bool):
+                    raise ValueError("hype_train_2x_enabled must be enabled or disabled.")
+                updated["hype_train_2x_enabled"] = data["hype_train_2x_enabled"]
             events = data.get("events", {})
             if not isinstance(events, dict):
                 raise ValueError("events must be an object.")
@@ -326,6 +343,64 @@ class SubathonState:
             self._save_locked()
         self._publish()
 
+    def add_event_time(self, seconds: int, label: str, user: str) -> None:
+        if seconds <= 0:
+            return
+        with self.lock:
+            multiplier = (
+                2
+                if self.active_hype_train_id is not None
+                and self.settings["hype_train_2x_enabled"]
+                else 1
+            )
+            event_label = f"{label} (Hype Train 2×)" if multiplier == 2 else label
+            seconds_added = self._add_time_locked(seconds * multiplier, event_label, user)
+            if not seconds_added:
+                return
+            self._save_locked()
+        self._publish()
+
+    def set_hype_train_active(self, train_id: str | None) -> None:
+        if train_id is not None and (not isinstance(train_id, str) or not train_id):
+            raise ValueError("Hype Train ID must be a non-empty string.")
+        with self.lock:
+            if self.active_hype_train_id == train_id:
+                return
+            self.active_hype_train_id = train_id
+            self._hype_train_revision += 1
+        self._publish()
+
+    def hype_train_revision(self) -> int:
+        with self.lock:
+            return self._hype_train_revision
+
+    def sync_hype_train_active(
+        self, train_id: str | None, expected_revision: int
+    ) -> bool:
+        if train_id is not None and (not isinstance(train_id, str) or not train_id):
+            raise ValueError("Hype Train ID must be a non-empty string.")
+        with self.lock:
+            if self._hype_train_revision != expected_revision:
+                return False
+            if self.active_hype_train_id == train_id:
+                return True
+            self.active_hype_train_id = train_id
+            self._hype_train_revision += 1
+        self._publish()
+        return True
+
+    def end_hype_train(self, train_id: str) -> bool:
+        if not isinstance(train_id, str) or not train_id:
+            logging.warning("Ignoring Twitch Hype Train end event without a train ID.")
+            return False
+        with self.lock:
+            if self.active_hype_train_id != train_id:
+                return False
+            self.active_hype_train_id = None
+            self._hype_train_revision += 1
+        self._publish()
+        return True
+
     def add_first_follow(
         self, user_id: str, seconds: int, user_name: str
     ) -> bool:
@@ -337,8 +412,15 @@ class SubathonState:
             if user_id in self.seen_follower_ids:
                 return False
             self.seen_follower_ids.add(user_id)
+            multiplier = (
+                2
+                if self.active_hype_train_id is not None
+                and self.settings["hype_train_2x_enabled"]
+                else 1
+            )
+            label = "New follower (Hype Train 2×)" if multiplier == 2 else "New follower"
             seconds_added = self._add_time_locked(
-                seconds, "New follower", user_name
+                seconds * multiplier, label, user_name
             )
             self._save_locked()
         if seconds_added:
@@ -401,12 +483,16 @@ def _record_subscription_event(state: SubathonState, event: Any) -> None:
     if getattr(event, "is_gift", False):
         return
     settings = state.snapshot()["settings"]
-    if not settings["events"]["subscriptions"]:
-        return
     tier = _subscription_tier_number(getattr(event, "tier", None))
+    event_setting, increment_setting = {
+        "2": ("tier2_subscriptions", "tier2_subscription_seconds"),
+        "3": ("tier3_subscriptions", "tier3_subscription_seconds"),
+    }.get(tier, ("subscriptions", "subscription_seconds"))
+    if not settings["events"][event_setting]:
+        return
     label = f"Tier {tier} subscription" if tier else "New subscription"
-    state.add_time(
-        settings["increments"]["subscription_seconds"],
+    state.add_event_time(
+        settings["increments"][increment_setting],
         label,
         getattr(event, "user_name", None) or "A viewer",
     )
@@ -426,7 +512,7 @@ def _record_gift_subscription_event(state: SubathonState, event: Any) -> None:
         settings["increments"]["gift_subscription_seconds"] * total,
         MAX_EVENT_SECONDS,
     )
-    state.add_time(seconds, f"{quantity}{tier_label}{noun}", giver)
+    state.add_event_time(seconds, f"{quantity}{tier_label}{noun}", giver)
 
 
 def _record_follow_event(state: SubathonState, event: Any) -> bool:
@@ -496,9 +582,11 @@ class TwitchController:
                 )
 
             self.state.set_connection("Opening Twitch authorization in your browser…")
+            self.state.set_hype_train_active(None)
             required_scopes = [
                 AuthScope.MODERATOR_READ_FOLLOWERS,
                 AuthScope.CHANNEL_READ_SUBSCRIPTIONS,
+                AuthScope.CHANNEL_READ_HYPE_TRAIN,
                 AuthScope.BITS_READ,
                 AuthScope.USER_READ_CHAT,
             ]
@@ -552,7 +640,7 @@ class TwitchController:
                 units = bits // increments["bits_per_unit"]
                 seconds = min(units * increments["bits_seconds_per_unit"], MAX_EVENT_SECONDS)
                 if seconds:
-                    self.state.add_time(
+                    self.state.add_event_time(
                         seconds,
                         f"{bits:,} Bits",
                         getattr(event, "user_name", None) or "Anonymous",
@@ -572,7 +660,17 @@ class TwitchController:
                 )
                 if seconds:
                     raider = getattr(event, "from_broadcaster_user_name", None) or "Another streamer"
-                    self.state.add_time(seconds, f"Raid with {viewers:,} viewers", raider)
+                    self.state.add_event_time(seconds, f"Raid with {viewers:,} viewers", raider)
+
+            async def on_hype_train_begin_or_progress(data: Any) -> None:
+                train_id = getattr(data.event, "id", None)
+                if not isinstance(train_id, str) or not train_id:
+                    logging.warning("Ignoring Twitch Hype Train event without a train ID.")
+                    return
+                self.state.set_hype_train_active(train_id)
+
+            async def on_hype_train_end(data: Any) -> None:
+                self.state.end_hype_train(getattr(data.event, "id", ""))
 
             async def on_chat_message(data: Any) -> None:
                 event = data.event
@@ -601,6 +699,15 @@ class TwitchController:
                 ("raids", lambda: eventsub.listen_channel_raid(
                     on_raid, to_broadcaster_user_id=self.user_id
                 )),
+                ("Hype Train EventSub begin", lambda: eventsub.listen_hype_train_begin(
+                    self.user_id, on_hype_train_begin_or_progress
+                )),
+                ("Hype Train EventSub progress", lambda: eventsub.listen_hype_train_progress(
+                    self.user_id, on_hype_train_begin_or_progress
+                )),
+                ("Hype Train EventSub end", lambda: eventsub.listen_hype_train_end(
+                    self.user_id, on_hype_train_end
+                )),
                 ("broadcaster chat commands", lambda: eventsub.listen_channel_chat_message(
                     self.user_id, self.user_id, on_chat_message
                 )),
@@ -615,6 +722,29 @@ class TwitchController:
                     warning = f"{label}: {exc}"
                     warnings.append(warning)
                     logging.error("Twitch EventSub subscription failed (%s): %s", label, exc)
+
+            try:
+                hype_train_revision = self.state.hype_train_revision()
+                current_train_id = await self._fetch_active_hype_train_id(client)
+                self.state.sync_hype_train_active(
+                    current_train_id, hype_train_revision
+                )
+            except (
+                HTTPError,
+                URLError,
+                TimeoutError,
+                OSError,
+                json.JSONDecodeError,
+                TypeError,
+                ValueError,
+                RuntimeError,
+                TwitchAPIException,
+            ) as exc:
+                logging.warning(
+                    "Could not synchronize current Hype Train state for account %s: %s",
+                    self.user_id,
+                    exc,
+                )
 
             status = f"Connected as @{self.username}"
             if warnings:
@@ -640,6 +770,46 @@ class TwitchController:
         finally:
             self.connecting = False
 
+    async def _fetch_active_hype_train_id(self, client: Twitch) -> str | None:
+        access_token = client.get_user_auth_token()
+        if not access_token:
+            raise RuntimeError("Twitch user authorization is not available.")
+        if not self.user_id:
+            raise RuntimeError("Twitch broadcaster ID is not available.")
+        request = Request(
+            f"https://api.twitch.tv/helix/hypetrain/status?broadcaster_id={self.user_id}",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Client-Id": os.environ.get("TWITCH_CLIENT_ID", "").strip(),
+                "Accept": "application/json",
+            },
+        )
+
+        def fetch_status() -> dict[str, Any]:
+            with urlopen(request, timeout=15) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Twitch returned an invalid Hype Train status.")
+            return payload
+
+        payload = await asyncio.to_thread(fetch_status)
+        data = payload.get("data")
+        if not isinstance(data, list):
+            raise ValueError("Twitch returned an invalid Hype Train status.")
+        if not data:
+            return None
+        if not isinstance(data[0], dict):
+            raise ValueError("Twitch returned an invalid Hype Train status.")
+        current = data[0].get("current")
+        if current is None:
+            return None
+        if not isinstance(current, dict):
+            raise ValueError("Twitch returned an invalid active Hype Train.")
+        train_id = current.get("id")
+        if not isinstance(train_id, str) or not train_id:
+            raise ValueError("Twitch returned an active Hype Train without an ID.")
+        return train_id
+
     async def disconnect(self) -> None:
         eventsub, client = self.eventsub, self.client
         self.eventsub = None
@@ -660,6 +830,7 @@ class TwitchController:
                 warnings.append(f"Twitch client shutdown: {exc}")
                 logging.exception("Could not close Twitch client cleanly")
         status = "Disconnected" if not warnings else "Disconnected with cleanup warnings"
+        self.state.set_hype_train_active(None)
         self.state.set_connection(status, warnings=warnings)
 
 
