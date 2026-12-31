@@ -50,6 +50,7 @@ SCOPE_VALUES = [
     "moderator:read:followers",
     "channel:read:subscriptions",
     "bits:read",
+    "user:read:chat",
 ]
 USER_ID_PATTERN = re.compile(r"^[0-9]{1,24}$")
 
@@ -75,7 +76,7 @@ LOOP_THREAD: threading.Thread | None = None
 def _fernet() -> Fernet:
     key = os.environ.get("TOKEN_ENCRYPTION_KEY", "").strip().encode("ascii")
     if not key:
-        raise RuntimeError("TOKEN_ENCRYPTION_KEY must be configured before Twitch sign-in.")
+        raise RuntimeError("TOKEN_ENCRYPTION_KEY must be configured before connecting accounts.")
     try:
         return Fernet(key)
     except (ValueError, TypeError) as exc:
@@ -381,6 +382,7 @@ def twitch_callback():
             token_data["scopes"] = []
         _save_auth(user_id, token_data)
         _save_profile(user_id, {
+            **_load_profile(user_id),
             "login": twitch_user["login"],
             "display_name": twitch_user.get("display_name", twitch_user["login"]),
             "connected": True,
@@ -397,10 +399,11 @@ def twitch_callback():
     loop = LOOP
     if loop is not None and loop.is_running():
         loop.call_soon_threadsafe(
-            controller.request_connect_with_tokens,
-            token_data["access_token"],
-            token_data["refresh_token"],
-            token_data["scopes"],
+            lambda: asyncio.create_task(controller.reconnect_with_tokens(
+                token_data["access_token"],
+                token_data["refresh_token"],
+                token_data["scopes"],
+            ))
         )
     return redirect(url_for("dashboard"))
 
@@ -596,21 +599,18 @@ async def _restore_connections() -> None:
         if not USER_ID_PATTERN.fullmatch(user_id):
             continue
         profile = _load_profile(user_id)
-        if not profile.get("connected"):
-            continue
-        try:
-            token_data = await asyncio.to_thread(_refresh_saved_auth, user_id)
-        except (RuntimeError, OSError) as exc:
-            logging.error("Could not restore Twitch connection for account %s: %s", user_id, exc)
-            _get_state(user_id).set_connection("Sign in with Twitch again to reconnect.")
-            continue
-        _get_controller(user_id).request_connect_with_tokens(
-            token_data["access_token"],
-            token_data["refresh_token"],
-            token_data.get("scopes", []),
-        )
-
-
+        if profile.get("connected"):
+            try:
+                token_data = await asyncio.to_thread(_refresh_saved_auth, user_id)
+            except (RuntimeError, OSError) as exc:
+                logging.error("Could not restore Twitch connection for account %s: %s", user_id, exc)
+                _get_state(user_id).set_connection("Sign in with Twitch again to reconnect.")
+            else:
+                _get_controller(user_id).request_connect_with_tokens(
+                    token_data["access_token"],
+                    token_data["refresh_token"],
+                    token_data.get("scopes", []),
+                )
 async def _broadcast_loop() -> None:
     while True:
         with STATE_LOCK:

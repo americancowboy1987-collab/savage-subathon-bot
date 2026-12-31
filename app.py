@@ -105,7 +105,11 @@ class SubathonState:
                 if isinstance(value, bool):
                     self.settings["events"][name] = value
             for name, default in self.settings["increments"].items():
-                maximum = 100000 if name == "bits_per_unit" else MAX_EVENT_SECONDS
+                maximum = (
+                    100000
+                    if name == "bits_per_unit"
+                    else MAX_EVENT_SECONDS
+                )
                 self.settings["increments"][name] = self._bounded_int(
                     saved_settings.get("increments", {}).get(name, default),
                     1 if name == "bits_per_unit" else 0,
@@ -331,6 +335,12 @@ class TwitchController:
         self.connecting = True
         asyncio.create_task(self.connect(access_token, refresh_token, scopes))
 
+    async def reconnect_with_tokens(
+        self, access_token: str, refresh_token: str, scopes: list[str]
+    ) -> None:
+        await self.disconnect()
+        self.request_connect_with_tokens(access_token, refresh_token, scopes)
+
     async def connect(
         self,
         access_token: str | None = None,
@@ -352,6 +362,7 @@ class TwitchController:
                 AuthScope.MODERATOR_READ_FOLLOWERS,
                 AuthScope.CHANNEL_READ_SUBSCRIPTIONS,
                 AuthScope.BITS_READ,
+                AuthScope.USER_READ_CHAT,
             ]
             client = await Twitch(client_id, client_secret)
             if access_token is None:
@@ -443,8 +454,21 @@ class TwitchController:
                     MAX_EVENT_SECONDS,
                 )
                 if seconds:
-                    raider = getattr(event, "from_broadcaster_user_name", None) or "Another pack"
+                    raider = getattr(event, "from_broadcaster_user_name", None) or "Another streamer"
                     self.state.add_time(seconds, f"Raid with {viewers:,} viewers", raider)
+
+            async def on_chat_message(data: Any) -> None:
+                event = data.event
+                is_broadcaster = (
+                    getattr(event, "chatter_user_id", None) == self.user_id
+                    and getattr(event, "broadcaster_user_id", None) == self.user_id
+                )
+                if is_broadcaster:
+                    apply_broadcaster_chat_command(
+                        self.state,
+                        getattr(getattr(event, "message", None), "text", ""),
+                        True,
+                    )
 
             subscriptions = [
                 ("follows", lambda: eventsub.listen_channel_follow_v2(
@@ -459,6 +483,9 @@ class TwitchController:
                 ("Bits", lambda: eventsub.listen_channel_cheer(self.user_id, on_cheer)),
                 ("raids", lambda: eventsub.listen_channel_raid(
                     on_raid, to_broadcaster_user_id=self.user_id
+                )),
+                ("broadcaster chat commands", lambda: eventsub.listen_channel_chat_message(
+                    self.user_id, self.user_id, on_chat_message
                 )),
             ]
             active: list[str] = []
@@ -520,6 +547,21 @@ class TwitchController:
 
 
 CONTROLLER = TwitchController()
+
+
+def apply_broadcaster_chat_command(
+    state: SubathonState, message: str, is_broadcaster: bool
+) -> bool:
+    if not is_broadcaster:
+        return False
+    command = message.strip().casefold()
+    if command == "!pause":
+        state.pause()
+    elif command == "!resume":
+        state.start()
+    else:
+        return False
+    return True
 
 
 def schedule_on_loop(callback: Any) -> None:

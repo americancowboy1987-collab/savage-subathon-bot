@@ -66,7 +66,48 @@ class PublicAppTests(unittest.TestCase):
         second_state = second_client.get("/api/state", base_url=self.base_url).get_json()
         self.assertEqual(first_state["timer"]["remaining_seconds"], 3900)
         self.assertEqual(second_state["timer"]["remaining_seconds"], 3600)
+        self.assertNotIn("youtube_connection", first_state)
+        self.assertNotIn("features", first_state)
         self.assertNotEqual(first_state["overlay_url"], second_state["overlay_url"])
+
+    def test_dashboard_uses_minutes_and_has_no_youtube_controls(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+
+        response = self.client.get("/", base_url=self.base_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b"YouTube", response.data)
+        self.assertIn(b'name="start_minutes"', response.data)
+        self.assertIn(b"minutes</small>", response.data)
+        self.assertIn(b"minutes each", response.data)
+        self.assertIn(b"minutes / viewer", response.data)
+        self.assertIn(b"raid cap (minutes)", response.data)
+        response.close()
+
+        script = self.client.get("/static/dashboard.js", base_url=self.base_url)
+        self.assertIn(b"return Math.round(minutes * 60)", script.data)
+        self.assertIn(b"value / 60", script.data)
+        script.close()
+
+    def test_youtube_routes_are_removed(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+
+        self.assertEqual(
+            self.client.get("/auth/youtube", base_url=self.base_url).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get("/auth/youtube/callback", base_url=self.base_url).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/youtube/disconnect",
+                base_url=self.base_url,
+                headers={"X-CSRF-Token": "csrf-one"},
+            ).status_code,
+            404,
+        )
 
     def test_dashboard_mutations_require_csrf_token(self) -> None:
         self._sign_in(self.client, "1001", "expected-token")
@@ -135,7 +176,6 @@ class PublicAppTests(unittest.TestCase):
 
         self.assertNotIn(b"private-access-token", encrypted)
         self.assertEqual(restored, token_data)
-
 
 if __name__ == "__main__":
     unittest.main()

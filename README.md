@@ -1,6 +1,6 @@
 # Savage Subathon
 
-Savage Subathon is a Twitch subathon timer with real-time EventSub alerts and an OBS browser overlay. The public version gives every Twitch account its own dashboard, timer, rules, event feed, and signed overlay URL. YouTube is not included.
+Savage Subathon is a Twitch subathon timer with an OBS browser overlay. The public version gives every Twitch account its own dashboard, timer, rules, event feed, and signed overlay URL.
 
 ## Public Render deployment
 
@@ -15,8 +15,10 @@ The public app is `public_app.py`; it uses Twitch sign-in, stores each account's
    ```
 
    Keep this key private and backed up. Losing it makes saved Twitch authorizations unreadable. Render generates `SECRET_KEY` for the session cookies.
-4. In the Twitch Developer application, add the exact callback URL configured in Render: `<PUBLIC_BASE_URL>/auth/twitch/callback`. The Render Blueprint starts with `https://savage-subathon.onrender.com/auth/twitch/callback`; update it if Render assigns a different service URL.
-5. After the Render service is running, add `savagesubathonbot.com` as a custom domain in Render. Follow Render's displayed DNS instructions at the registrar; then set `PUBLIC_BASE_URL` to `https://savagesubathonbot.com` and `TWITCH_REDIRECT_URI` to `https://savagesubathonbot.com/auth/twitch/callback` in Render and in the Twitch Developer application.
+4. In the Twitch Developer application, add `<PUBLIC_BASE_URL>/auth/twitch/callback` as an OAuth redirect URL. The Render Blueprint starts with `https://savage-subathon.onrender.com` for `PUBLIC_BASE_URL`; update the redirect URL if Render assigns a different service URL.
+5. After the Render service is running, add `savagesubathonbot.com` as a custom domain in Render. Follow Render's displayed DNS instructions at the registrar; then set `PUBLIC_BASE_URL` to `https://savagesubathonbot.com` and `TWITCH_REDIRECT_URI` to `https://savagesubathonbot.com/auth/twitch/callback` in Render and update the Twitch provider console.
+
+The broadcaster can enter `!pause` or `!resume` in their own Twitch live chat. Commands are ignored from other chatters. Twitch sign-in requests the `user:read:chat` permission, so existing Twitch users may need to reconnect and approve the added permission. Timer rules are entered in minutes in the dashboard and converted to seconds internally.
 
 The public service does not go live until someone publishes the code to a Git provider, configures the Twitch credentials and encryption key in Render, and completes the DNS setup. No hosting or domain purchase is performed by this project. The Render service and persistent disk have ongoing costs; check Render's current pricing before creating them.
 
@@ -24,7 +26,7 @@ This initial Render setup is a single service instance with a persistent disk. K
 
 ## Local Windows app
 
-The original local-only dashboard remains available in `app.py`.
+The original local-only Twitch dashboard remains available in `app.py`.
 
 1. Create a Twitch Developer application and add `http://localhost:17563` as a callback URL.
 2. Copy `.env.example` to `.env` and enter the Twitch app's client ID and secret.
@@ -38,12 +40,13 @@ The original local-only dashboard remains available in `app.py`.
 4. Open `http://127.0.0.1:8765` and connect the broadcaster account.
 
 For OBS with the local app, add a Browser source with `http://127.0.0.1:8765/overlay`. Keep the app running while using the overlay.
+The local app supports broadcaster-only `!pause` and `!resume` commands in Twitch chat.
 
 ## Timer behavior
 
 - Start, pause, reset, and manually add time from the dashboard.
-- Configure the starting timer and time added for each supported event.
-- Bits add time in configured units (default: 60 seconds per 100 Bits).
-- Raids add time per viewer up to the configured per-raid cap.
+- Configure the starting timer and time added for each supported Twitch event using minutes.
+- Bits add time in configured minute units per 100 Bits.
+- Raids add time per viewer up to the configured per-raid cap, both entered in minutes.
 - Events received while paused add to the saved remaining time but do not start the timer.
 - A new event starts counting only after the timer is manually started.

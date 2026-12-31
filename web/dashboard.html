@@ -24,21 +24,23 @@
       <div>
         <p class="eyebrow">YOUR STREAM. YOUR RULES.</p>
         <h1>Savage is<br><span>on the clock.</span></h1>
-        <p class="hero-copy">Your Twitch events add time to a personal countdown, with a live activity feed and a private OBS overlay link.</p>
+        <p class="hero-copy">Connected stream events add time to your personal countdown, with a live activity feed and a private OBS overlay link.</p>
       </div>
-      <div class="connect-card">
-        <div class="card-title-row">
-          <div>
-            <p class="eyebrow">TWITCH CONNECTION</p>
-            <h2 id="connection-title">Not connected</h2>
+      <div class="connections">
+        <div class="connect-card">
+          <div class="card-title-row">
+            <div>
+              <p class="eyebrow">TWITCH CONNECTION</p>
+              <h2 id="connection-title">Not connected</h2>
+            </div>
+            <span class="twitch-mark">T</span>
           </div>
-          <span class="twitch-mark">T</span>
+          <p id="connection-detail" class="muted">Twitch account</p>
+          <button id="connect-button" class="button button-primary">Reconnect Twitch</button>
+          <button id="disconnect-button" class="button button-quiet hidden">Disconnect</button>
+          <ul id="subscription-list" class="subscription-list"></ul>
+          <p id="connection-warning" class="warning hidden"></p>
         </div>
-        <p id="connection-detail" class="muted">Twitch account</p>
-        <button id="connect-button" class="button button-primary">Reconnect Twitch</button>
-        <button id="disconnect-button" class="button button-quiet hidden">Disconnect</button>
-        <ul id="subscription-list" class="subscription-list"></ul>
-        <p id="connection-warning" class="warning hidden"></p>
       </div>
     </section>
 
@@ -79,29 +81,29 @@
           <div class="rule-list">
             <label class="rule-row">
               <span class="rule-toggle"><input name="follows" type="checkbox"><span>Follows</span></span>
-              <span class="input-with-unit"><input name="follow_seconds" type="number" min="0" max="86400"><small>seconds</small></span>
+              <span class="input-with-unit"><input name="follow_seconds" type="number" min="0" max="1440" step="any"><small>minutes</small></span>
             </label>
             <label class="rule-row">
               <span class="rule-toggle"><input name="subscriptions" type="checkbox"><span>Subscriptions</span></span>
-              <span class="input-with-unit"><input name="subscription_seconds" type="number" min="0" max="86400"><small>seconds each</small></span>
+              <span class="input-with-unit"><input name="subscription_seconds" type="number" min="0" max="1440" step="any"><small>minutes each</small></span>
             </label>
             <label class="rule-row">
               <span class="rule-toggle"><input name="gift_subscriptions" type="checkbox"><span>Gift subscriptions</span></span>
-              <span class="input-with-unit"><input name="gift_subscription_seconds" type="number" min="0" max="86400"><small>seconds each</small></span>
+              <span class="input-with-unit"><input name="gift_subscription_seconds" type="number" min="0" max="1440" step="any"><small>minutes each</small></span>
             </label>
             <label class="rule-row">
               <span class="rule-toggle"><input name="bits" type="checkbox"><span>Bits</span></span>
               <span class="compound-input">
                 <span class="input-with-unit"><input name="bits_per_unit" type="number" min="1" max="100000"><small>Bits</small></span>
                 <span class="equals">=</span>
-                <span class="input-with-unit"><input name="bits_seconds_per_unit" type="number" min="0" max="86400"><small>seconds</small></span>
+                <span class="input-with-unit"><input name="bits_seconds_per_unit" type="number" min="0" max="1440" step="any"><small>minutes</small></span>
               </span>
             </label>
             <label class="rule-row">
               <span class="rule-toggle"><input name="raids" type="checkbox"><span>Raids</span></span>
               <span class="compound-input">
-                <span class="input-with-unit"><input name="raid_seconds_per_viewer" type="number" min="0" max="86400"><small>seconds / viewer</small></span>
-                <span class="input-with-unit"><input name="raid_max_seconds" type="number" min="0" max="86400"><small>raid cap</small></span>
+                <span class="input-with-unit"><input name="raid_seconds_per_viewer" type="number" min="0" max="1440" step="any"><small>minutes / viewer</small></span>
+                <span class="input-with-unit"><input name="raid_max_seconds" type="number" min="0" max="1440" step="any"><small>raid cap (minutes)</small></span>
               </span>
             </label>
           </div>
@@ -116,11 +118,11 @@
         <div class="panel-heading">
           <div>
             <p class="eyebrow">LIVE FEED</p>
-            <h2>Pack activity</h2>
+            <h2>Activity</h2>
           </div>
           <span class="live-dot">● LIVE</span>
         </div>
-        <div id="event-list" class="event-list"><p class="empty-state">No events yet. Connect Twitch to start listening.</p></div>
+        <div id="event-list" class="event-list"><p class="empty-state">No events yet. Connect your channel to start listening.</p></div>
       </section>
     </div>
 

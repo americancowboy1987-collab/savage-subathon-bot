@@ -30,11 +30,31 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(restored.snapshot()["timer"]["remaining_seconds"], 3300)
 
     def test_twitch_event_time_is_added_while_paused(self) -> None:
-        self.state.add_time(120, "New subscription", "PackMember")
+        self.state.add_time(120, "New subscription", "TestMember")
         snapshot = self.state.snapshot()
         self.assertFalse(snapshot["timer"]["running"])
         self.assertEqual(snapshot["timer"]["remaining_seconds"], 3720)
         self.assertEqual(snapshot["latest_events"][0]["label"], "New subscription")
+
+    def test_broadcaster_chat_commands_are_owner_only(self) -> None:
+        self.state.start()
+
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!pause", False))
+        self.assertTrue(self.state.snapshot()["timer"]["running"])
+        self.assertTrue(app.apply_broadcaster_chat_command(self.state, " !PAUSE ", True))
+        self.assertFalse(self.state.snapshot()["timer"]["running"])
+        self.assertTrue(app.apply_broadcaster_chat_command(self.state, "!resume", True))
+        self.assertTrue(self.state.snapshot()["timer"]["running"])
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!reset", True))
+
+    def test_time_increment_settings_remain_seconds_in_state(self) -> None:
+        self.state.update_settings({
+            "increments": {"subscription_seconds": 900},
+        })
+
+        restored = app.SubathonState(self.state_path)
+        settings = restored.snapshot()["settings"]
+        self.assertEqual(settings["increments"]["subscription_seconds"], 900)
 
     def test_settings_validation_does_not_partially_apply_invalid_update(self) -> None:
         original = self.state.snapshot()["settings"]

@@ -16,7 +16,7 @@ function formatTime(seconds) {
 function render(state) {
   latestState = state;
   timerElement.textContent = formatTime(state.timer.remaining_seconds);
-  statusElement.textContent = state.timer.running ? "THE PACK IS ON THE CLOCK" : "TIMER PAUSED";
+  statusElement.textContent = state.timer.running ? "SUBATHON RUNNING" : "TIMER PAUSED";
   const start = Math.max(1, state.settings.start_seconds);
   progressElement.style.width = `${Math.min(100, (state.timer.remaining_seconds / start) * 100)}%`;
   const event = state.latest_events?.[0];

@@ -7,6 +7,14 @@ const formatTime = (seconds) => {
 };
 
 const byId = (id) => document.getElementById(id);
+const timeIncrementFields = new Set([
+  "follow_seconds",
+  "subscription_seconds",
+  "gift_subscription_seconds",
+  "bits_seconds_per_unit",
+  "raid_seconds_per_viewer",
+  "raid_max_seconds",
+]);
 let toastTimer;
 let currentSettingsSignature;
 let csrfToken = "";
@@ -50,6 +58,8 @@ function renderConnection(connection) {
   const warnings = connection.warnings || [];
   warning.textContent = warnings.join(" · ");
   warning.classList.toggle("hidden", warnings.length === 0);
+  const needsChatPermission = warnings.some((item) => item.includes("broadcaster chat commands"));
+  byId("connect-button").classList.toggle("hidden", connected && !needsChatPermission);
 }
 
 function renderTimer(timer, settings) {
@@ -65,7 +75,9 @@ function renderTimer(timer, settings) {
       form.elements[name].checked = enabled;
     }
     for (const [name, value] of Object.entries(settings.increments)) {
-      form.elements[name].value = value;
+      form.elements[name].value = timeIncrementFields.has(name)
+        ? Number((value / 60).toFixed(4))
+        : value;
     }
   }
 }
@@ -76,7 +88,7 @@ function renderEvents(events) {
   if (!events.length) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = "No events yet. Connect Twitch to start listening.";
+    empty.textContent = "No events yet. Connect your channel to start listening.";
     list.append(empty);
     return;
   }
@@ -134,13 +146,16 @@ function valueAsInt(form, name) {
   return value;
 }
 
-byId("connect-button").addEventListener("click", async () => {
-  try {
-    await post("/api/connect");
-    showToast("Twitch authorization starting. Finish the sign-in in your browser.");
-  } catch (error) {
-    showToast(error.message);
+function valueAsSeconds(form, name) {
+  const minutes = Number(form.elements[name].value);
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
+    throw new Error(`${name.replaceAll("_", " ")} must be between 0 and 1440 minutes.`);
   }
+  return Math.round(minutes * 60);
+}
+
+byId("connect-button").addEventListener("click", async () => {
+  window.location.assign("/auth/twitch");
 });
 
 byId("disconnect-button").addEventListener("click", async () => {
@@ -193,7 +208,13 @@ byId("settings-form").addEventListener("submit", async (event) => {
   const message = byId("settings-message");
   try {
     const events = {};
-    for (const name of ["follows", "subscriptions", "gift_subscriptions", "bits", "raids"]) {
+    for (const name of [
+      "follows",
+      "subscriptions",
+      "gift_subscriptions",
+      "bits",
+      "raids",
+    ]) {
       events[name] = form.elements[name].checked;
     }
     const increments = {};
@@ -201,11 +222,11 @@ byId("settings-form").addEventListener("submit", async (event) => {
       "follow_seconds",
       "subscription_seconds",
       "gift_subscription_seconds",
-      "bits_per_unit",
-      "bits_seconds_per_unit",
       "raid_seconds_per_viewer",
       "raid_max_seconds",
-    ]) increments[name] = valueAsInt(form, name);
+      "bits_seconds_per_unit",
+    ]) increments[name] = valueAsSeconds(form, name);
+    increments.bits_per_unit = valueAsInt(form, "bits_per_unit");
     await post("/api/settings", {
       start_seconds: valueAsInt(form, "start_minutes") * 60,
       events,
