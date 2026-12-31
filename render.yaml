@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: savage-subathon
+    runtime: python
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: python public_app.py
+    healthCheckPath: /login
+    disk:
+      name: savage-subathon-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PUBLIC_BASE_URL
+        value: https://savage-subathon.onrender.com
+      - key: TWITCH_REDIRECT_URI
+        value: https://savage-subathon.onrender.com/auth/twitch/callback
+      - key: SAVAGE_DATA_DIR
+        value: /var/data
+      - key: HOST
+        value: 0.0.0.0
+      - key: SECRET_KEY
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false

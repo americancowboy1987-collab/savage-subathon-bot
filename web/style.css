@@ -24,6 +24,15 @@ body {
   color: var(--text);
 }
 
+.login-body { display: grid; min-height: 100vh; place-items: center; padding: 22px; }
+.login-card { width: min(590px, 100%); padding: clamp(24px, 6vw, 48px); border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(145deg, rgba(18, 30, 49, .97), rgba(8, 15, 26, .98)); box-shadow: 0 22px 70px rgba(0, 0, 0, .35); }
+.login-brand { margin-bottom: 48px; }
+.login-card h1 { margin: 0 0 18px; font-size: clamp(43px, 9vw, 70px); }
+.login-card h1 span { color: var(--blue); }
+.login-card .hero-copy { margin-bottom: 24px; }
+.login-button { display: inline-flex; align-items: center; justify-content: center; min-width: 190px; text-decoration: none; }
+.login-note { max-width: 390px; margin: 20px 0 0; }
+.login-error { padding: 11px 13px; border: 1px solid #704340; border-radius: 8px; color: #ffaaa3; background: rgba(145, 44, 38, .12); font-size: 12px; }
 
 button, input { font: inherit; }
 button { cursor: pointer; }

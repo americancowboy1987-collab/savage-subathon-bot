@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Savage Subathon</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <a class="brand login-brand" href="/login">
+      <span class="brand-mark">🐺</span>
+      <span><strong>SAVAGE</strong><small>SUBATHON CONTROL</small></span>
+    </a>
+    <p class="eyebrow">YOUR STREAM. YOUR RULES.</p>
+    <h1>Put your<br><span>stream on the clock.</span></h1>
+    <p class="hero-copy">Sign in with the Twitch account that owns your channel. Your timer, event rules, and overlay stay separate from every other streamer.</p>
+    {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+    <a class="button button-primary login-button" href="/auth/twitch">Sign in with Twitch</a>
+    <p class="muted login-note">Savage Subathon only requests permissions to read your follows, subscriptions, and Bits for timer events.</p>
+  </main>
+</body>
+</html>
