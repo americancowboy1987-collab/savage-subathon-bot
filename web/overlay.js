@@ -1,6 +1,5 @@
 const timerElement = document.getElementById("overlay-timer");
 const statusElement = document.getElementById("overlay-status");
-const progressElement = document.getElementById("overlay-progress");
 const alertElement = document.getElementById("overlay-alert");
 const overlayElement = document.querySelector(".overlay");
 let latestState;
@@ -52,8 +51,6 @@ function render(state) {
   statusElement.textContent = state.timer.running
     ? `${state.streamer_name || "Streamer"} is on the clock`
     : "Timer paused";
-  const start = Math.max(1, state.settings.start_seconds);
-  progressElement.style.width = `${Math.min(100, (state.timer.remaining_seconds / start) * 100)}%`;
   const event = state.latest_events?.[0];
   if (event && event.created_at > displayedAlertTime) {
     displayedAlertTime = event.created_at;
