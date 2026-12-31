@@ -112,7 +112,7 @@ footer code { color: #9eaea3; font-size: 9px; letter-spacing: 0; }
 .toast.visible { transform: translateY(0); opacity: 1; }
 
 .overlay-body { display: grid; min-height: 100vh; place-items: center; overflow: hidden; background: transparent; }
-.overlay { width: min(650px, calc(100vw - 28px)); padding: 27px 34px 24px; border: 1px solid rgba(120, 174, 255, .48); border-radius: 21px; background: linear-gradient(135deg, rgba(8, 15, 26, .96), rgba(18, 30, 49, .94)); box-shadow: 0 14px 55px rgba(0, 0, 0, .5), 0 0 35px rgba(78, 145, 250, .1); text-align: center; }
+.overlay { width: min(650px, calc(100vw - 28px)); padding: 27px 34px 24px; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-align: center; }
 .overlay-brand { display: flex; align-items: center; justify-content: center; gap: 8px; color: #dce8dd; font-size: 10px; letter-spacing: .2em; }
 .overlay-brand span { font-size: 20px; }
 .overlay-timer { margin: 9px 0; color: var(--blue); font-family: Impact, "Arial Narrow", sans-serif; font-size: clamp(68px, 14vw, 106px); font-weight: 700; line-height: .98; letter-spacing: .04em; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(116, 179, 255, .23); }
