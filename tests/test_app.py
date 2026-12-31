@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -102,6 +103,89 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["latest_events"][0]["label"], "3 Tier 2 gifted subscriptions")
         self.assertEqual(snapshot["latest_events"][0]["user"], "GiftGiver")
 
+    def test_tier_two_and_three_gifted_subs_have_separate_settings(self) -> None:
+        self.state.update_settings({
+            "increments": {
+                "tier2_gift_subscription_seconds": 120,
+                "tier3_gift_subscription_seconds": 180,
+            },
+        })
+        app._record_gift_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=True, total=2, tier="2000", user_name="Gifter"),
+        )
+        app._record_gift_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=True, total=1, tier="3000", user_name="Gifter"),
+        )
+        self.state.update_settings({
+            "events": {"tier3_gift_subscriptions": False},
+        })
+        app._record_gift_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=True, total=1, tier="3000", user_name="Gifter"),
+        )
+
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 4020)
+        self.assertEqual(snapshot["latest_events"][0]["label"], "Tier 3 gifted subscription")
+        self.assertEqual(snapshot["latest_events"][0]["seconds_added"], 180)
+        self.assertEqual(snapshot["latest_events"][1]["label"], "2 Tier 2 gifted subscriptions")
+        self.assertEqual(snapshot["latest_events"][1]["seconds_added"], 240)
+        self.assertTrue(all(event["user"] == "Gifter" for event in snapshot["latest_events"]))
+
+    def test_hype_train_can_select_tier_two_gifted_subs_separately(self) -> None:
+        self.state.update_settings({
+            "hype_train_2x_enabled": True,
+            "hype_train_2x_events": {
+                "tier2_gift_subscriptions": True,
+                "tier3_gift_subscriptions": False,
+            },
+        })
+        self.state.set_hype_train_active("train-1")
+
+        app._record_gift_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=True, total=1, tier="2000", user_name="Gifter"),
+        )
+        app._record_gift_subscription_event(
+            self.state,
+            SimpleNamespace(is_gift=True, total=1, tier="3000", user_name="Gifter"),
+        )
+
+        events = self.state.snapshot()["latest_events"]
+        self.assertEqual(events[0]["seconds_added"], 600)
+        self.assertEqual(events[0]["label"], "Tier 3 gifted subscription")
+        self.assertEqual(events[1]["seconds_added"], 1200)
+        self.assertEqual(
+            events[1]["label"],
+            "Tier 2 gifted subscription (Hype Train 2×)",
+        )
+
+    def test_legacy_gift_settings_are_migrated_to_tiered_gift_settings(self) -> None:
+        self.state.update_settings({
+            "events": {"gift_subscriptions": False},
+            "hype_train_2x_enabled": True,
+            "hype_train_2x_events": {"gift_subscriptions": False},
+            "increments": {"gift_subscription_seconds": 900},
+        })
+        saved_state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        for name in ("tier2_gift_subscriptions", "tier3_gift_subscriptions"):
+            saved_state["settings"]["events"].pop(name)
+            saved_state["settings"]["hype_train_2x_events"].pop(name)
+        for name in ("tier2_gift_subscription_seconds", "tier3_gift_subscription_seconds"):
+            saved_state["settings"]["increments"].pop(name)
+        self.state_path.write_text(json.dumps(saved_state), encoding="utf-8")
+
+        restored = app.SubathonState(self.state_path)
+        settings = restored.snapshot()["settings"]
+        self.assertFalse(settings["events"]["tier2_gift_subscriptions"])
+        self.assertFalse(settings["events"]["tier3_gift_subscriptions"])
+        self.assertFalse(settings["hype_train_2x_events"]["tier2_gift_subscriptions"])
+        self.assertFalse(settings["hype_train_2x_events"]["tier3_gift_subscriptions"])
+        self.assertEqual(settings["increments"]["tier2_gift_subscription_seconds"], 900)
+        self.assertEqual(settings["increments"]["tier3_gift_subscription_seconds"], 900)
+
     def test_tier_subscription_events_can_be_disabled_independently(self) -> None:
         self.state.update_settings({
             "events": {"tier2_subscriptions": False},
@@ -148,7 +232,11 @@ class SubathonStateTests(unittest.TestCase):
     def test_hype_train_multiplier_can_be_selected_per_event_type(self) -> None:
         self.state.update_settings({
             "hype_train_2x_enabled": True,
-            "hype_train_2x_events": {"subscriptions": False},
+            "hype_train_2x_events": {
+                "subscriptions": False,
+                "tier2_gift_subscriptions": True,
+                "tier3_gift_subscriptions": False,
+            },
         })
         self.state.set_hype_train_active("train-1")
 

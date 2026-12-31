@@ -91,6 +91,10 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b'id="streamer-heading-name"', response.data)
         self.assertIn(b'name="tier2_subscription_seconds"', response.data)
         self.assertIn(b'name="tier3_subscription_seconds"', response.data)
+        self.assertIn(b'name="tier2_gift_subscriptions" type="checkbox"', response.data)
+        self.assertIn(b'name="tier3_gift_subscriptions" type="checkbox"', response.data)
+        self.assertIn(b'name="tier2_gift_subscription_seconds"', response.data)
+        self.assertIn(b'name="tier3_gift_subscription_seconds"', response.data)
         self.assertIn(b"minutes / viewer", response.data)
         self.assertIn(b"raid cap (minutes)", response.data)
         self.assertIn(b"!addtime 5", response.data)
@@ -101,6 +105,8 @@ class PublicAppTests(unittest.TestCase):
             "tier2_subscriptions",
             "tier3_subscriptions",
             "gift_subscriptions",
+            "tier2_gift_subscriptions",
+            "tier3_gift_subscriptions",
             "bits",
             "raids",
         ):

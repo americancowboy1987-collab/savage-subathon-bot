@@ -38,6 +38,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "tier2_subscriptions": True,
         "tier3_subscriptions": True,
         "gift_subscriptions": True,
+        "tier2_gift_subscriptions": True,
+        "tier3_gift_subscriptions": True,
         "bits": True,
         "raids": True,
     },
@@ -58,6 +60,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "tier2_subscriptions": True,
         "tier3_subscriptions": True,
         "gift_subscriptions": True,
+        "tier2_gift_subscriptions": True,
+        "tier3_gift_subscriptions": True,
         "bits": True,
         "raids": True,
     },
@@ -67,6 +71,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "tier2_subscription_seconds": 600,
         "tier3_subscription_seconds": 600,
         "gift_subscription_seconds": 600,
+        "tier2_gift_subscription_seconds": 600,
+        "tier3_gift_subscription_seconds": 600,
         "bits_per_unit": 100,
         "bits_seconds_per_unit": 60,
         "raid_seconds_per_viewer": 1,
@@ -140,10 +146,20 @@ class SubathonState:
                     enabled = saved_hype_train_events.get(name)
                     if isinstance(enabled, bool):
                         self.settings["hype_train_2x_events"][name] = enabled
+                for name in ("tier2_gift_subscriptions", "tier3_gift_subscriptions"):
+                    if name not in saved_hype_train_events:
+                        self.settings["hype_train_2x_events"][name] = (
+                            self.settings["hype_train_2x_events"]["gift_subscriptions"]
+                        )
+            saved_events = saved_settings.get("events", {})
             for name in self.settings["events"]:
-                value = saved_settings.get("events", {}).get(name)
+                value = saved_events.get(name)
                 if isinstance(value, bool):
                     self.settings["events"][name] = value
+            for name in ("tier2_gift_subscriptions", "tier3_gift_subscriptions"):
+                if name not in saved_events:
+                    self.settings["events"][name] = self.settings["events"]["gift_subscriptions"]
+            saved_increments = saved_settings.get("increments", {})
             for name, default in self.settings["increments"].items():
                 maximum = (
                     100000
@@ -151,11 +167,19 @@ class SubathonState:
                     else MAX_EVENT_SECONDS
                 )
                 self.settings["increments"][name] = self._bounded_int(
-                    saved_settings.get("increments", {}).get(name, default),
+                    saved_increments.get(name, default),
                     1 if name == "bits_per_unit" else 0,
                     maximum,
                     name,
                 )
+            for name in (
+                "tier2_gift_subscription_seconds",
+                "tier3_gift_subscription_seconds",
+            ):
+                if name not in saved_increments:
+                    self.settings["increments"][name] = self.settings["increments"][
+                        "gift_subscription_seconds"
+                    ]
             saved_overlay = saved_settings.get("overlay", {})
             if not isinstance(saved_overlay, dict):
                 raise ValueError("overlay settings must be an object.")
@@ -610,21 +634,23 @@ def _record_subscription_event(state: SubathonState, event: Any) -> None:
 
 def _record_gift_subscription_event(state: SubathonState, event: Any) -> None:
     settings = state.snapshot()["settings"]
-    if not settings["events"]["gift_subscriptions"]:
+    tier = _subscription_tier_number(getattr(event, "tier", None))
+    event_setting, increment_setting = {
+        "2": ("tier2_gift_subscriptions", "tier2_gift_subscription_seconds"),
+        "3": ("tier3_gift_subscriptions", "tier3_gift_subscription_seconds"),
+    }.get(tier, ("gift_subscriptions", "gift_subscription_seconds"))
+    if not settings["events"][event_setting]:
         return
     total = max(1, int(getattr(event, "total", 1) or 1))
-    tier = _subscription_tier_number(getattr(event, "tier", None))
     tier_label = f"Tier {tier} " if tier else ""
     quantity = f"{total} " if total > 1 else ""
     noun = "gifted subscription" if total == 1 else "gifted subscriptions"
     giver = getattr(event, "user_name", None) or "Anonymous gifter"
     seconds = min(
-        settings["increments"]["gift_subscription_seconds"] * total,
+        settings["increments"][increment_setting] * total,
         MAX_EVENT_SECONDS,
     )
-    state.add_event_time(
-        seconds, f"{quantity}{tier_label}{noun}", giver, "gift_subscriptions"
-    )
+    state.add_event_time(seconds, f"{quantity}{tier_label}{noun}", giver, event_setting)
 
 
 def _record_follow_event(state: SubathonState, event: Any) -> bool:

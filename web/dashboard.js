@@ -13,6 +13,8 @@ const hypeTrainEventFields = {
   tier2_subscriptions: "hype_train_2x_tier2_subscriptions",
   tier3_subscriptions: "hype_train_2x_tier3_subscriptions",
   gift_subscriptions: "hype_train_2x_gift_subscriptions",
+  tier2_gift_subscriptions: "hype_train_2x_tier2_gift_subscriptions",
+  tier3_gift_subscriptions: "hype_train_2x_tier3_gift_subscriptions",
   bits: "hype_train_2x_bits",
   raids: "hype_train_2x_raids",
 };
@@ -330,6 +332,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
       "tier2_subscriptions",
       "tier3_subscriptions",
       "gift_subscriptions",
+      "tier2_gift_subscriptions",
+      "tier3_gift_subscriptions",
       "bits",
       "raids",
     ]) {
@@ -346,6 +350,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
       "tier2_subscription_seconds",
       "tier3_subscription_seconds",
       "gift_subscription_seconds",
+      "tier2_gift_subscription_seconds",
+      "tier3_gift_subscription_seconds",
       "raid_seconds_per_viewer",
       "raid_max_seconds",
       "bits_seconds_per_unit",
