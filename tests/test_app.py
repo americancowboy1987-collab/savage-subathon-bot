@@ -181,12 +181,43 @@ class SubathonStateTests(unittest.TestCase):
         self.state.start()
 
         self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!pause", False))
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!addtime 15", False))
         self.assertTrue(self.state.snapshot()["timer"]["running"])
         self.assertTrue(app.apply_broadcaster_chat_command(self.state, " !PAUSE ", True))
         self.assertFalse(self.state.snapshot()["timer"]["running"])
         self.assertTrue(app.apply_broadcaster_chat_command(self.state, "!resume", True))
         self.assertTrue(self.state.snapshot()["timer"]["running"])
         self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!reset", True))
+
+    def test_broadcaster_addtime_command_adds_minutes(self) -> None:
+        with patch.object(app.time, "time", return_value=1000):
+            self.state.start()
+            self.assertTrue(
+                app.apply_broadcaster_chat_command(
+                    self.state, " !ADDTIME   15 ", True
+                )
+            )
+            snapshot = self.state.snapshot()
+
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 4500)
+        self.assertTrue(snapshot["timer"]["running"])
+        self.assertEqual(snapshot["latest_events"][0]["label"], "Manual time added")
+        self.assertEqual(snapshot["latest_events"][0]["seconds_added"], 900)
+
+    def test_addtime_command_rejects_invalid_minute_values(self) -> None:
+        for command in (
+            "!addtime",
+            "!addtime 0",
+            "!addtime 1441",
+            "!addtime 2.5",
+            "!addtime 10 minutes",
+            f"!addtime {'9' * 5000}",
+        ):
+            with self.subTest(command=command):
+                self.assertFalse(
+                    app.apply_broadcaster_chat_command(self.state, command, True)
+                )
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
 
     def test_time_increment_settings_remain_seconds_in_state(self) -> None:
         self.state.update_settings({
@@ -199,11 +230,26 @@ class SubathonStateTests(unittest.TestCase):
 
     def test_overlay_appearance_settings_are_saved_and_validated(self) -> None:
         self.state.update_settings({
-            "overlay": {"color": "#12abEF", "font": "Georgia"},
+            "overlay": {
+                "color": "#12abEF",
+                "font": "Georgia",
+                "gradient_enabled": True,
+                "gradient_top_color": "#FFFFFF",
+                "gradient_bottom_color": "#123456",
+            },
         })
         restored = app.SubathonState(self.state_path)
         appearance = restored.snapshot()["settings"]["overlay"]
-        self.assertEqual(appearance, {"color": "#12ABEF", "font": "Georgia"})
+        self.assertEqual(
+            appearance,
+            {
+                "color": "#12ABEF",
+                "font": "Georgia",
+                "gradient_enabled": True,
+                "gradient_top_color": "#FFFFFF",
+                "gradient_bottom_color": "#123456",
+            },
+        )
 
         with self.assertRaises(ValueError):
             self.state.update_settings({
@@ -211,7 +257,7 @@ class SubathonStateTests(unittest.TestCase):
             })
         self.assertEqual(
             self.state.snapshot()["settings"]["overlay"],
-            {"color": "#12ABEF", "font": "Georgia"},
+            appearance,
         )
 
         with self.assertRaises(ValueError):
@@ -220,7 +266,25 @@ class SubathonStateTests(unittest.TestCase):
             })
         self.assertEqual(
             self.state.snapshot()["settings"]["overlay"],
-            {"color": "#12ABEF", "font": "Georgia"},
+            appearance,
+        )
+
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"gradient_enabled": "yes"},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            appearance,
+        )
+
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"gradient_bottom_color": "blue"},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            appearance,
         )
 
     def test_settings_validation_does_not_partially_apply_invalid_update(self) -> None:

@@ -81,21 +81,32 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b'name="start_minutes"', response.data)
         self.assertIn(b"minutes</small>", response.data)
         self.assertIn(b"minutes each", response.data)
+        self.assertIn(b"Broadcaster chat commands", response.data)
+        self.assertIn(b"<code>!pause</code>", response.data)
+        self.assertIn(b"<code>!resume</code>", response.data)
+        self.assertIn(b"!addtime &lt;minutes&gt;", response.data)
         self.assertIn(b"Tier 2 subscriptions", response.data)
         self.assertIn(b"Tier 3 subscriptions", response.data)
+        self.assertIn(b'id="streamer-heading-name"', response.data)
         self.assertIn(b'name="tier2_subscription_seconds"', response.data)
         self.assertIn(b'name="tier3_subscription_seconds"', response.data)
         self.assertIn(b"minutes / viewer", response.data)
         self.assertIn(b"raid cap (minutes)", response.data)
+        self.assertIn(b"!addtime 5", response.data)
         self.assertIn(b'name="hype_train_2x_enabled" type="checkbox"', response.data)
         self.assertIn(b"Hype Trains are detected automatically", response.data)
         self.assertIn(b'name="overlay_color" type="color"', response.data)
         self.assertIn(b'name="overlay_font"', response.data)
+        self.assertIn(b'name="overlay_gradient_enabled" type="checkbox"', response.data)
+        self.assertIn(b'name="overlay_gradient_top_color" type="color"', response.data)
+        self.assertIn(b'name="overlay_gradient_bottom_color" type="color"', response.data)
         response.close()
 
         script = self.client.get("/static/dashboard.js", base_url=self.base_url)
         self.assertIn(b"return Math.round(minutes * 60)", script.data)
         self.assertIn(b"value / 60", script.data)
+        self.assertIn(b'state.profile.display_name || state.profile.login', script.data)
+        self.assertIn(b'byId("streamer-heading-name").textContent', script.data)
         script.close()
 
     def test_youtube_routes_are_removed(self) -> None:
@@ -164,7 +175,15 @@ class PublicAppTests(unittest.TestCase):
         settings_response = self.client.post(
             "/api/settings",
             base_url=self.base_url,
-            json={"overlay": {"color": "#F04A88", "font": "Georgia"}},
+            json={
+                "overlay": {
+                    "color": "#F04A88",
+                    "font": "Georgia",
+                    "gradient_enabled": True,
+                    "gradient_top_color": "#FFFFFF",
+                    "gradient_bottom_color": "#F04A88",
+                },
+            },
             headers={"X-CSRF-Token": "csrf-one"},
         )
         self.assertEqual(settings_response.status_code, 200)
@@ -182,7 +201,13 @@ class PublicAppTests(unittest.TestCase):
         self.assertEqual(set(payload["settings"]), {"start_seconds", "overlay"})
         self.assertEqual(
             payload["settings"]["overlay"],
-            {"color": "#F04A88", "font": "Georgia"},
+            {
+                "color": "#F04A88",
+                "font": "Georgia",
+                "gradient_enabled": True,
+                "gradient_top_color": "#FFFFFF",
+                "gradient_bottom_color": "#F04A88",
+            },
         )
         self.assertEqual(payload["streamer_name"], "Streamer 1001")
         self.assertIsNone(payload["custom_font_url"])

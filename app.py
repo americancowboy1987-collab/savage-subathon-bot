@@ -35,6 +35,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "overlay": {
         "color": "#78A9FF",
         "font": "Impact",
+        "gradient_enabled": False,
+        "gradient_top_color": "#FFFFFF",
+        "gradient_bottom_color": "#78A9FF",
     },
     "events": {
         "follows": True,
@@ -143,8 +146,28 @@ class SubathonState:
             overlay_font = self._overlay_font(
                 saved_overlay.get("font", self.settings["overlay"]["font"])
             )
+            gradient_enabled = saved_overlay.get(
+                "gradient_enabled", self.settings["overlay"]["gradient_enabled"]
+            )
+            if not isinstance(gradient_enabled, bool):
+                raise ValueError("overlay gradient setting must be enabled or disabled.")
+            gradient_top_color = self._overlay_color(
+                saved_overlay.get(
+                    "gradient_top_color",
+                    self.settings["overlay"]["gradient_top_color"],
+                )
+            )
+            gradient_bottom_color = self._overlay_color(
+                saved_overlay.get(
+                    "gradient_bottom_color",
+                    self.settings["overlay"]["gradient_bottom_color"],
+                )
+            )
             self.settings["overlay"]["color"] = overlay_color
             self.settings["overlay"]["font"] = overlay_font
+            self.settings["overlay"]["gradient_enabled"] = gradient_enabled
+            self.settings["overlay"]["gradient_top_color"] = gradient_top_color
+            self.settings["overlay"]["gradient_bottom_color"] = gradient_bottom_color
             self.running = bool(saved_timer.get("running", False))
             self.remaining_seconds = self._bounded_int(
                 saved_timer.get("remaining_seconds", self.settings["start_seconds"]),
@@ -304,6 +327,18 @@ class SubathonState:
                 updated["overlay"]["color"] = self._overlay_color(overlay["color"])
             if "font" in overlay:
                 updated["overlay"]["font"] = self._overlay_font(overlay["font"])
+            if "gradient_enabled" in overlay:
+                if not isinstance(overlay["gradient_enabled"], bool):
+                    raise ValueError("overlay gradient setting must be enabled or disabled.")
+                updated["overlay"]["gradient_enabled"] = overlay["gradient_enabled"]
+            if "gradient_top_color" in overlay:
+                updated["overlay"]["gradient_top_color"] = self._overlay_color(
+                    overlay["gradient_top_color"]
+                )
+            if "gradient_bottom_color" in overlay:
+                updated["overlay"]["gradient_bottom_color"] = self._overlay_color(
+                    overlay["gradient_bottom_color"]
+                )
             self.settings = updated
             self._save_locked()
         self._publish()
@@ -848,7 +883,19 @@ def apply_broadcaster_chat_command(
     elif command == "!resume":
         state.start()
     else:
-        return False
+        parts = command.split()
+        if (
+            len(parts) != 2
+            or parts[0] != "!addtime"
+            or not parts[1].isascii()
+            or not parts[1].isdecimal()
+            or len(parts[1]) > 4
+        ):
+            return False
+        minutes = int(parts[1])
+        if not 1 <= minutes <= MAX_EVENT_SECONDS // 60:
+            return False
+        state.add_time(minutes * 60, "Manual time added")
     return True
 
 

@@ -18,7 +18,7 @@ The public app is `public_app.py`; it uses Twitch sign-in, stores each account's
 4. In the Twitch Developer application, add `<PUBLIC_BASE_URL>/auth/twitch/callback` as an OAuth redirect URL. The Render Blueprint starts with `https://savage-subathon.onrender.com` for `PUBLIC_BASE_URL`; update the redirect URL if Render assigns a different service URL.
 5. After the Render service is running, add `savagesubathonbot.com` as a custom domain in Render. Follow Render's displayed DNS instructions at the registrar; then set `PUBLIC_BASE_URL` to `https://savagesubathonbot.com` and `TWITCH_REDIRECT_URI` to `https://savagesubathonbot.com/auth/twitch/callback` in Render and update the Twitch provider console.
 
-The broadcaster can enter `!pause` or `!resume` in their own Twitch live chat. Commands are ignored from other chatters. Twitch sign-in requests the `user:read:chat` permission, so existing Twitch users may need to reconnect and approve the added permission. Timer rules are entered in minutes in the dashboard and converted to seconds internally.
+The broadcaster can enter `!pause`, `!resume`, or `!addtime <minutes>` in their own Twitch live chat. `!addtime` accepts whole minutes from 1 to 1440; commands are ignored from other chatters. Twitch sign-in requests the `user:read:chat` permission, so existing Twitch users may need to reconnect and approve the added permission. Timer rules are entered in minutes in the dashboard and converted to seconds internally.
 
 The public service does not go live until someone publishes the code to a Git provider, configures the Twitch credentials and encryption key in Render, and completes the DNS setup. No hosting or domain purchase is performed by this project. The Render service and persistent disk have ongoing costs; check Render's current pricing before creating them.
 
@@ -40,14 +40,14 @@ The original local-only Twitch dashboard remains available in `app.py`.
 4. Open `http://127.0.0.1:8765` and connect the broadcaster account.
 
 For OBS with the local app, add a Browser source with `http://127.0.0.1:8765/overlay`. Keep the app running while using the overlay.
-The local app supports broadcaster-only `!pause` and `!resume` commands in Twitch chat.
+The local app supports broadcaster-only `!pause`, `!resume`, and `!addtime <minutes>` commands in Twitch chat.
 
 ## Timer behavior
 
 - Start, pause, reset, and manually add time from the dashboard.
 - Configure the starting timer and time added for each supported Twitch event using minutes. Tier 1, Tier 2, and Tier 3 subscription events have separate increments; gifted subscriptions use their own increment.
 - Optionally double all Twitch event time while a Hype Train is active. The bot detects Hype Trains automatically; reconnect Twitch once after updating to grant the required `channel:read:hype_train` permission.
-- In the public dashboard, customize the OBS overlay accent color and font, or upload one custom TTF, OTF, WOFF, or WOFF2 font file up to 5 MB per Twitch account.
+- In the public dashboard, customize the OBS overlay accent color and font, enable a vertical top-to-bottom text gradient with separate colors, or upload one custom TTF, OTF, WOFF, or WOFF2 font file up to 5 MB per Twitch account.
 - Follow time is awarded once per Twitch user ID and remembered across restarts. Twitch follow history from before this tracking is enabled cannot be identified retroactively.
 - Tier 1, Tier 2, and Tier 3 subscriptions are labeled separately; gifted subscriptions are counted from Twitch gift events and attributed to the gifter when Twitch provides a name.
 - Bits add time in configured minute units per 100 Bits.

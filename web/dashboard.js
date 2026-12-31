@@ -29,6 +29,7 @@ let currentSettingsSignature;
 let csrfToken = "";
 let supportsCustomFonts = false;
 let customFontName = "";
+let streamerDisplayName = "";
 
 function showToast(message) {
   const toast = byId("toast");
@@ -96,6 +97,13 @@ function renderTimer(timer, settings) {
     }
     form.elements.overlay_color.value = settings.overlay.color;
     form.elements.overlay_font.value = settings.overlay.font;
+    form.elements.overlay_gradient_enabled.checked = settings.overlay.gradient_enabled;
+    form.elements.overlay_gradient_top_color.value = settings.overlay.gradient_top_color;
+    form.elements.overlay_gradient_bottom_color.value = settings.overlay.gradient_bottom_color;
+    byId("overlay-gradient-controls").classList.toggle(
+      "hidden",
+      !settings.overlay.gradient_enabled,
+    );
     form.elements.hype_train_2x_enabled.checked = settings.hype_train_2x_enabled;
   }
 }
@@ -160,6 +168,16 @@ function render(state) {
       ? "Hype Train active — eligible Twitch events add 2× time."
       : "Hype Train detected — the 2× setting is turned off."
     : "No Hype Train is active. Eligible event time is normal.";
+  if (state.profile) {
+      const profileName = state.profile.display_name || state.profile.login;
+      if (typeof profileName === "string" && profileName.trim()) {
+        streamerDisplayName = profileName.trim();
+      }
+  }
+  if (!streamerDisplayName && typeof state.connection?.username === "string") {
+      streamerDisplayName = state.connection.username.trim();
+  }
+  byId("streamer-heading-name").textContent = streamerDisplayName || "Savage";
   if (state.profile) {
     byId("connection-title").textContent = `@${state.profile.display_name || state.profile.login}`;
   }
@@ -300,6 +318,9 @@ byId("settings-form").addEventListener("submit", async (event) => {
       overlay: {
         color: form.elements.overlay_color.value,
         font: form.elements.overlay_font.value,
+        gradient_enabled: form.elements.overlay_gradient_enabled.checked,
+        gradient_top_color: form.elements.overlay_gradient_top_color.value,
+        gradient_bottom_color: form.elements.overlay_gradient_bottom_color.value,
       },
     });
     currentSettingsSignature = null;
@@ -310,6 +331,10 @@ byId("settings-form").addEventListener("submit", async (event) => {
     message.textContent = error.message;
     showToast(error.message);
   }
+});
+
+byId("settings-form").elements.overlay_gradient_enabled.addEventListener("change", (event) => {
+  byId("overlay-gradient-controls").classList.toggle("hidden", !event.currentTarget.checked);
 });
 
 const stream = new EventSource("/events");

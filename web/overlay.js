@@ -35,6 +35,9 @@ function render(state) {
   }
   overlayElement.style.setProperty("--overlay-color", appearance.color);
   overlayElement.style.setProperty("--overlay-font", font);
+  overlayElement.style.setProperty("--overlay-gradient-top", appearance.gradient_top_color);
+  overlayElement.style.setProperty("--overlay-gradient-bottom", appearance.gradient_bottom_color);
+  overlayElement.classList.toggle("text-gradient", appearance.gradient_enabled === true);
   timerElement.textContent = formatTime(state.timer.remaining_seconds);
   statusElement.textContent = state.timer.running
     ? `${state.streamer_name || "Streamer"} is on the clock`

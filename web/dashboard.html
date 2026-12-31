@@ -23,7 +23,7 @@
     <section class="hero">
       <div>
         <p class="eyebrow">YOUR STREAM. YOUR RULES.</p>
-        <h1>Savage is<br><span>on the clock.</span></h1>
+        <h1><span id="streamer-heading-name" class="hero-streamer-name">Savage</span> is<br><span class="hero-clock-line">on the clock.</span></h1>
         <p class="hero-copy">Connected stream events add time to your personal countdown, with a live activity feed and a private OBS overlay link.</p>
       </div>
       <div class="connections">
@@ -61,6 +61,15 @@
           <input id="manual-minutes" type="number" min="1" max="1440" value="5" aria-label="Minutes to add">
           <button id="add-time-button" class="button button-quiet">Add minutes</button>
         </div>
+      </div>
+      <div class="broadcaster-commands">
+        <h3>Broadcaster chat commands</h3>
+        <ul>
+          <li><code>!pause</code><span>Pause the timer.</span></li>
+          <li><code>!resume</code><span>Resume the timer.</span></li>
+          <li><code>!addtime &lt;minutes&gt;</code><span>Add 1–1,440 whole minutes; for example, <code>!addtime 5</code>.</span></li>
+        </ul>
+        <p class="muted">Only commands sent by the broadcaster are accepted. Twitch chat authorization is required.</p>
       </div>
     </section>
 
@@ -124,7 +133,7 @@
             <p class="eyebrow">OBS OVERLAY</p>
             <div class="appearance-controls">
               <label class="appearance-field">
-                <span>Overlay color</span>
+                <span>Accent color</span>
                 <input name="overlay_color" type="color" value="#78A9FF">
               </label>
               <label class="appearance-field">
@@ -139,6 +148,21 @@
                 </select>
               </label>
             </div>
+            <label class="rule-toggle">
+              <input name="overlay_gradient_enabled" type="checkbox">
+              <span>Use vertical text gradient</span>
+            </label>
+            <div id="overlay-gradient-controls" class="appearance-controls hidden">
+              <label class="appearance-field">
+                <span>Top text color</span>
+                <input name="overlay_gradient_top_color" type="color" value="#FFFFFF">
+              </label>
+              <label class="appearance-field">
+                <span>Bottom text color</span>
+                <input name="overlay_gradient_bottom_color" type="color" value="#78A9FF">
+              </label>
+            </div>
+            <p class="muted">The gradient flows from top to bottom across the timer, status, and event text.</p>
             <div id="custom-font-controls" class="custom-font-controls hidden">
               <label class="appearance-field">
                 <span>Upload your font</span>
