@@ -46,6 +46,8 @@ The local app supports broadcaster-only `!pause` and `!resume` commands in Twitc
 
 - Start, pause, reset, and manually add time from the dashboard.
 - Configure the starting timer and time added for each supported Twitch event using minutes.
+- Follow time is awarded once per Twitch user ID and remembered across restarts. Twitch follow history from before this tracking is enabled cannot be identified retroactively.
+- Tier 1, Tier 2, and Tier 3 subscriptions are labeled separately; gifted subscriptions are counted from Twitch gift events and attributed to the gifter when Twitch provides a name.
 - Bits add time in configured minute units per 100 Bits.
 - Raids add time per viewer up to the configured per-raid cap, both entered in minutes.
 - Events received while paused add to the saved remaining time but do not start the timer.

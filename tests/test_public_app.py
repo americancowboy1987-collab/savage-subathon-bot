@@ -82,6 +82,8 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"minutes each", response.data)
         self.assertIn(b"minutes / viewer", response.data)
         self.assertIn(b"raid cap (minutes)", response.data)
+        self.assertIn(b'name="overlay_color" type="color"', response.data)
+        self.assertIn(b'name="overlay_font"', response.data)
         response.close()
 
         script = self.client.get("/static/dashboard.js", base_url=self.base_url)
@@ -128,6 +130,13 @@ class PublicAppTests(unittest.TestCase):
     def test_overlay_url_exposes_only_overlay_state(self) -> None:
         self._sign_in(self.client, "1001", "csrf-one")
         signature = public_app._overlay_signature("1001")
+        settings_response = self.client.post(
+            "/api/settings",
+            base_url=self.base_url,
+            json={"overlay": {"color": "#F04A88", "font": "Georgia"}},
+            headers={"X-CSRF-Token": "csrf-one"},
+        )
+        self.assertEqual(settings_response.status_code, 200)
 
         response = self.client.get(
             f"/api/overlay/1001/{signature}", base_url=self.base_url
@@ -135,8 +144,16 @@ class PublicAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
-        self.assertEqual(set(payload), {"timer", "settings", "latest_events"})
-        self.assertEqual(set(payload["settings"]), {"start_seconds"})
+        self.assertEqual(
+            set(payload),
+            {"timer", "settings", "latest_events", "streamer_name"},
+        )
+        self.assertEqual(set(payload["settings"]), {"start_seconds", "overlay"})
+        self.assertEqual(
+            payload["settings"]["overlay"],
+            {"color": "#F04A88", "font": "Georgia"},
+        )
+        self.assertEqual(payload["streamer_name"], "Streamer 1001")
         self.assertEqual(
             self.client.get(
                 f"/api/overlay/2002/{signature}", base_url=self.base_url

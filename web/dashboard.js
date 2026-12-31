@@ -7,6 +7,13 @@ const formatTime = (seconds) => {
 };
 
 const byId = (id) => document.getElementById(id);
+const overlayFontStacks = {
+  Impact: 'Impact, "Arial Narrow", sans-serif',
+  Arial: "Arial, sans-serif",
+  Georgia: "Georgia, serif",
+  Verdana: "Verdana, sans-serif",
+  "Courier New": '"Courier New", monospace',
+};
 const timeIncrementFields = new Set([
   "follow_seconds",
   "subscription_seconds",
@@ -79,6 +86,8 @@ function renderTimer(timer, settings) {
         ? Number((value / 60).toFixed(4))
         : value;
     }
+    form.elements.overlay_color.value = settings.overlay.color;
+    form.elements.overlay_font.value = settings.overlay.font;
   }
 }
 
@@ -231,6 +240,10 @@ byId("settings-form").addEventListener("submit", async (event) => {
       start_seconds: valueAsInt(form, "start_minutes") * 60,
       events,
       increments,
+      overlay: {
+        color: form.elements.overlay_color.value,
+        font: form.elements.overlay_font.value,
+      },
     });
     currentSettingsSignature = null;
     message.textContent = "Rules saved.";

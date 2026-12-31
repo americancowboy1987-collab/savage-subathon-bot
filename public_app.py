@@ -274,11 +274,24 @@ def _valid_overlay(user_id: str, signature: str) -> bool:
         return False
 
 
-def _overlay_state(state: dict[str, Any]) -> dict[str, Any]:
+def _overlay_display_name(user_id: str) -> str:
+    profile = _load_profile(user_id)
+    for key in ("display_name", "login"):
+        value = profile.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return "Streamer"
+
+
+def _overlay_state(state: dict[str, Any], streamer_name: str) -> dict[str, Any]:
     return {
         "timer": state["timer"],
-        "settings": {"start_seconds": state["settings"]["start_seconds"]},
+        "settings": {
+            "start_seconds": state["settings"]["start_seconds"],
+            "overlay": state["settings"]["overlay"],
+        },
         "latest_events": state["latest_events"],
+        "streamer_name": streamer_name,
     }
 
 
@@ -554,7 +567,10 @@ def overlay(user_id: str, signature: str):
 def api_overlay_state(user_id: str, signature: str):
     if not _valid_overlay(user_id, signature):
         abort(404)
-    return jsonify(_overlay_state(_get_state(user_id).snapshot()))
+    return jsonify(_overlay_state(
+        _get_state(user_id).snapshot(),
+        _overlay_display_name(user_id),
+    ))
 
 
 @app.get("/overlay-events/<user_id>/<signature>")
@@ -562,6 +578,7 @@ def overlay_events(user_id: str, signature: str):
     if not _valid_overlay(user_id, signature):
         abort(404)
     state = _get_state(user_id)
+    streamer_name = _overlay_display_name(user_id)
     client: queue.Queue[str] = queue.Queue(maxsize=1)
     client.put_nowait(json.dumps(state.snapshot(), separators=(",", ":")))
     with EVENT_CLIENTS_LOCK:
@@ -571,7 +588,7 @@ def overlay_events(user_id: str, signature: str):
         try:
             while True:
                 try:
-                    yield f"data: {json.dumps(_overlay_state(json.loads(client.get(timeout=15))))}\n\n"
+                    yield f"data: {json.dumps(_overlay_state(json.loads(client.get(timeout=15)), streamer_name))}\n\n"
                 except queue.Empty:
                     yield ": keep-alive\n\n"
         except GeneratorExit:

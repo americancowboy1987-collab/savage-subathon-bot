@@ -25,9 +25,14 @@ STATE_PATH = DATA_ROOT / "state.json"
 HOST = "127.0.0.1"
 PORT = 8765
 MAX_EVENT_SECONDS = 24 * 60 * 60
+OVERLAY_FONTS = {"Impact", "Arial", "Georgia", "Verdana", "Courier New"}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "start_seconds": 3600,
+    "overlay": {
+        "color": "#78A9FF",
+        "font": "Impact",
+    },
     "events": {
         "follows": True,
         "subscriptions": True,
@@ -72,6 +77,7 @@ class SubathonState:
         self.remaining_seconds = DEFAULT_SETTINGS["start_seconds"]
         self.ends_at: float | None = None
         self.latest_events: list[dict[str, Any]] = []
+        self.seen_follower_ids: set[str] = set()
         self.connection: dict[str, Any] = {
             "connected": False,
             "status": "Not connected",
@@ -116,6 +122,17 @@ class SubathonState:
                     maximum,
                     name,
                 )
+            saved_overlay = saved_settings.get("overlay", {})
+            if not isinstance(saved_overlay, dict):
+                raise ValueError("overlay settings must be an object.")
+            overlay_color = self._overlay_color(
+                saved_overlay.get("color", self.settings["overlay"]["color"])
+            )
+            overlay_font = self._overlay_font(
+                saved_overlay.get("font", self.settings["overlay"]["font"])
+            )
+            self.settings["overlay"]["color"] = overlay_color
+            self.settings["overlay"]["font"] = overlay_font
             self.running = bool(saved_timer.get("running", False))
             self.remaining_seconds = self._bounded_int(
                 saved_timer.get("remaining_seconds", self.settings["start_seconds"]),
@@ -131,6 +148,13 @@ class SubathonState:
                 event for event in data.get("latest_events", [])
                 if isinstance(event, dict)
             ][:20]
+            seen_followers = data.get("seen_follower_ids", [])
+            if not isinstance(seen_followers, list) or any(
+                not isinstance(user_id, str) or not user_id
+                for user_id in seen_followers
+            ):
+                raise ValueError("saved follower IDs must be a list of non-empty strings.")
+            self.seen_follower_ids = set(seen_followers)
             self._remaining_locked()
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             logging.error("Could not load saved subathon state; using defaults: %s", exc)
@@ -141,6 +165,23 @@ class SubathonState:
             raise ValueError(f"{name} must be a whole number.")
         if not minimum <= value <= maximum:
             raise ValueError(f"{name} must be between {minimum} and {maximum}.")
+        return value
+
+    @staticmethod
+    def _overlay_color(value: Any) -> str:
+        if (
+            not isinstance(value, str)
+            or len(value) != 7
+            or value[0] != "#"
+            or any(character not in "0123456789abcdefABCDEF" for character in value[1:])
+        ):
+            raise ValueError("overlay color must be a six-digit hex color.")
+        return value.upper()
+
+    @staticmethod
+    def _overlay_font(value: Any) -> str:
+        if not isinstance(value, str) or value not in OVERLAY_FONTS:
+            raise ValueError("overlay font is not supported.")
         return value
 
     def _remaining_locked(self) -> int:
@@ -164,6 +205,7 @@ class SubathonState:
                 "ends_at": self.ends_at,
             },
             "latest_events": self.latest_events[:20],
+            "seen_follower_ids": sorted(self.seen_follower_ids),
         }
         temporary = self.path.with_suffix(".tmp")
         try:
@@ -238,6 +280,13 @@ class SubathonState:
                     updated["increments"][name] = self._bounded_int(
                         increments[name], minimum, maximum, name
                     )
+            overlay = data.get("overlay", {})
+            if not isinstance(overlay, dict):
+                raise ValueError("overlay settings must be an object.")
+            if "color" in overlay:
+                updated["overlay"]["color"] = self._overlay_color(overlay["color"])
+            if "font" in overlay:
+                updated["overlay"]["font"] = self._overlay_font(overlay["font"])
             self.settings = updated
             self._save_locked()
         self._publish()
@@ -272,25 +321,50 @@ class SubathonState:
     def add_time(self, seconds: int, label: str, user: str = "Savage") -> None:
         if seconds <= 0:
             return
-        seconds = min(seconds, MAX_EVENT_SECONDS)
         with self.lock:
-            remaining = self._remaining_locked()
-            total = min(remaining + seconds, MAX_EVENT_SECONDS)
-            seconds_added = total - remaining
-            if self.running:
-                self.ends_at = time.time() + total
-            else:
-                self.remaining_seconds = total
-            if seconds_added:
-                self.latest_events.insert(0, {
-                    "label": label,
-                    "user": user,
-                    "seconds_added": seconds_added,
-                    "created_at": time.time(),
-                })
-                self.latest_events = self.latest_events[:20]
+            self._add_time_locked(seconds, label, user)
             self._save_locked()
         self._publish()
+
+    def add_first_follow(
+        self, user_id: str, seconds: int, user_name: str
+    ) -> bool:
+        if not isinstance(user_id, str) or not user_id:
+            raise ValueError("follower ID is required.")
+        if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 0:
+            raise ValueError("follow time must be a non-negative whole number.")
+        with self.lock:
+            if user_id in self.seen_follower_ids:
+                return False
+            self.seen_follower_ids.add(user_id)
+            seconds_added = self._add_time_locked(
+                seconds, "New follower", user_name
+            )
+            self._save_locked()
+        if seconds_added:
+            self._publish()
+        return True
+
+    def _add_time_locked(self, seconds: int, label: str, user: str) -> int:
+        if seconds <= 0:
+            return 0
+        seconds = min(seconds, MAX_EVENT_SECONDS)
+        remaining = self._remaining_locked()
+        total = min(remaining + seconds, MAX_EVENT_SECONDS)
+        seconds_added = total - remaining
+        if self.running:
+            self.ends_at = time.time() + total
+        else:
+            self.remaining_seconds = total
+        if seconds_added:
+            self.latest_events.insert(0, {
+                "label": label,
+                "user": user,
+                "seconds_added": seconds_added,
+                "created_at": time.time(),
+            })
+            self.latest_events = self.latest_events[:20]
+        return seconds_added
 
 
 STATE = SubathonState()
@@ -310,6 +384,70 @@ def publish_state(state: SubathonState | None = None) -> None:
             client.put_nowait(message)
         except (queue.Empty, queue.Full):
             pass
+
+
+def _subscription_tier_number(tier: Any) -> str | None:
+    return {
+        "1": "1",
+        "1000": "1",
+        "2": "2",
+        "2000": "2",
+        "3": "3",
+        "3000": "3",
+    }.get(str(tier or ""))
+
+
+def _record_subscription_event(state: SubathonState, event: Any) -> None:
+    if getattr(event, "is_gift", False):
+        return
+    settings = state.snapshot()["settings"]
+    if not settings["events"]["subscriptions"]:
+        return
+    tier = _subscription_tier_number(getattr(event, "tier", None))
+    label = f"Tier {tier} subscription" if tier else "New subscription"
+    state.add_time(
+        settings["increments"]["subscription_seconds"],
+        label,
+        getattr(event, "user_name", None) or "A viewer",
+    )
+
+
+def _record_gift_subscription_event(state: SubathonState, event: Any) -> None:
+    settings = state.snapshot()["settings"]
+    if not settings["events"]["gift_subscriptions"]:
+        return
+    total = max(1, int(getattr(event, "total", 1) or 1))
+    tier = _subscription_tier_number(getattr(event, "tier", None))
+    tier_label = f"Tier {tier} " if tier else ""
+    quantity = f"{total} " if total > 1 else ""
+    noun = "gifted subscription" if total == 1 else "gifted subscriptions"
+    giver = getattr(event, "user_name", None) or "Anonymous gifter"
+    seconds = min(
+        settings["increments"]["gift_subscription_seconds"] * total,
+        MAX_EVENT_SECONDS,
+    )
+    state.add_time(seconds, f"{quantity}{tier_label}{noun}", giver)
+
+
+def _record_follow_event(state: SubathonState, event: Any) -> bool:
+    follower_id = getattr(event, "user_id", None)
+    if not isinstance(follower_id, str) or not follower_id:
+        logging.warning("Ignoring Twitch follow event without a follower ID.")
+        return False
+    settings = state.snapshot()["settings"]
+    seconds = (
+        settings["increments"]["follow_seconds"]
+        if settings["events"]["follows"]
+        else 0
+    )
+    is_first_follow = state.add_first_follow(
+        follower_id,
+        seconds,
+        getattr(event, "user_name", None) or "A viewer",
+    )
+    if not is_first_follow:
+        logging.debug("Ignoring repeat Twitch follow from user %s.", follower_id)
+    return is_first_follow
 
 
 class TwitchController:
@@ -396,34 +534,13 @@ class TwitchController:
             eventsub.start()
 
             async def on_follow(data: Any) -> None:
-                if not self.state.snapshot()["settings"]["events"]["follows"]:
-                    return
-                event = data.event
-                seconds = self.state.snapshot()["settings"]["increments"]["follow_seconds"]
-                self.state.add_time(seconds, "New follower", getattr(event, "user_name", None) or "A viewer")
+                _record_follow_event(self.state, data.event)
 
             async def on_subscribe(data: Any) -> None:
-                event = data.event
-                if getattr(event, "is_gift", False):
-                    return
-                settings = self.state.snapshot()["settings"]
-                if not settings["events"]["subscriptions"]:
-                    return
-                seconds = settings["increments"]["subscription_seconds"]
-                tier = getattr(event, "tier", "")
-                label = f"Tier {tier} subscription" if tier else "New subscription"
-                self.state.add_time(seconds, label, getattr(event, "user_name", None) or "A viewer")
+                _record_subscription_event(self.state, data.event)
 
             async def on_gift_subscriptions(data: Any) -> None:
-                settings = self.state.snapshot()["settings"]
-                if not settings["events"]["gift_subscriptions"]:
-                    return
-                event = data.event
-                total = max(1, int(getattr(event, "total", 1) or 1))
-                per_gift = settings["increments"]["gift_subscription_seconds"]
-                seconds = min(per_gift * total, MAX_EVENT_SECONDS)
-                giver = getattr(event, "user_name", None) or "Anonymous"
-                self.state.add_time(seconds, f"{total} gifted subscription(s)", giver)
+                _record_gift_subscription_event(self.state, data.event)
 
             async def on_cheer(data: Any) -> None:
                 settings = self.state.snapshot()["settings"]

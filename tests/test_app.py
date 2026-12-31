@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import app
@@ -36,6 +37,61 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["timer"]["remaining_seconds"], 3720)
         self.assertEqual(snapshot["latest_events"][0]["label"], "New subscription")
 
+    def test_follow_is_rewarded_only_once_and_persists_across_restart(self) -> None:
+        event = SimpleNamespace(user_id="12345", user_name="FirstFollower")
+        self.assertTrue(app._record_follow_event(self.state, event))
+        self.assertFalse(app._record_follow_event(self.state, event))
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3660)
+
+        restored = app.SubathonState(self.state_path)
+        self.assertFalse(app._record_follow_event(restored, event))
+        snapshot = restored.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3660)
+        self.assertEqual(len(snapshot["latest_events"]), 1)
+
+    def test_follow_seen_while_disabled_is_not_rewarded_on_refollow(self) -> None:
+        self.state.update_settings({"events": {"follows": False}})
+        event = SimpleNamespace(user_id="98765", user_name="Follower")
+        self.assertTrue(app._record_follow_event(self.state, event))
+        self.state.update_settings({"events": {"follows": True}})
+
+        self.assertFalse(app._record_follow_event(self.state, event))
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
+
+    def test_tier_two_and_three_subscriptions_are_labeled_correctly(self) -> None:
+        for tier, expected_label in (
+            ("2000", "Tier 2 subscription"),
+            ("3000", "Tier 3 subscription"),
+        ):
+            app._record_subscription_event(
+                self.state,
+                SimpleNamespace(is_gift=False, tier=tier, user_name="Subscriber"),
+            )
+            self.assertEqual(
+                self.state.snapshot()["latest_events"][0]["label"],
+                expected_label,
+            )
+
+        events = self.state.snapshot()["latest_events"]
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all(event["user"] == "Subscriber" for event in events))
+
+    def test_gifted_subscriptions_are_counted_once_with_gifter_and_tier(self) -> None:
+        event = SimpleNamespace(
+            is_gift=True,
+            total=3,
+            tier="2000",
+            user_name="GiftGiver",
+        )
+        app._record_subscription_event(self.state, event)
+        self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
+
+        app._record_gift_subscription_event(self.state, event)
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 5400)
+        self.assertEqual(snapshot["latest_events"][0]["label"], "3 Tier 2 gifted subscriptions")
+        self.assertEqual(snapshot["latest_events"][0]["user"], "GiftGiver")
+
     def test_broadcaster_chat_commands_are_owner_only(self) -> None:
         self.state.start()
 
@@ -55,6 +111,32 @@ class SubathonStateTests(unittest.TestCase):
         restored = app.SubathonState(self.state_path)
         settings = restored.snapshot()["settings"]
         self.assertEqual(settings["increments"]["subscription_seconds"], 900)
+
+    def test_overlay_appearance_settings_are_saved_and_validated(self) -> None:
+        self.state.update_settings({
+            "overlay": {"color": "#12abEF", "font": "Georgia"},
+        })
+        restored = app.SubathonState(self.state_path)
+        appearance = restored.snapshot()["settings"]["overlay"]
+        self.assertEqual(appearance, {"color": "#12ABEF", "font": "Georgia"})
+
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"color": "red", "font": "Arial"},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            {"color": "#12ABEF", "font": "Georgia"},
+        )
+
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"font": "Comic Sans"},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            {"color": "#12ABEF", "font": "Georgia"},
+        )
 
     def test_settings_validation_does_not_partially_apply_invalid_update(self) -> None:
         original = self.state.snapshot()["settings"]

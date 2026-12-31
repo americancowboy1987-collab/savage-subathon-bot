@@ -2,6 +2,7 @@ const timerElement = document.getElementById("overlay-timer");
 const statusElement = document.getElementById("overlay-status");
 const progressElement = document.getElementById("overlay-progress");
 const alertElement = document.getElementById("overlay-alert");
+const overlayElement = document.querySelector(".overlay");
 let latestState;
 let displayedAlertTime = 0;
 
@@ -15,8 +16,14 @@ function formatTime(seconds) {
 
 function render(state) {
   latestState = state;
+  const appearance = state.settings.overlay;
+  const font = overlayFontStacks[appearance.font] || overlayFontStacks.Impact;
+  overlayElement.style.setProperty("--overlay-color", appearance.color);
+  overlayElement.style.setProperty("--overlay-font", font);
   timerElement.textContent = formatTime(state.timer.remaining_seconds);
-  statusElement.textContent = state.timer.running ? "SUBATHON RUNNING" : "TIMER PAUSED";
+  statusElement.textContent = state.timer.running
+    ? `${state.streamer_name || "Streamer"} is on the clock`
+    : "Timer paused";
   const start = Math.max(1, state.settings.start_seconds);
   progressElement.style.width = `${Math.min(100, (state.timer.remaining_seconds / start) * 100)}%`;
   const event = state.latest_events?.[0];
@@ -28,6 +35,14 @@ function render(state) {
     }, 8000);
   }
 }
+
+const overlayFontStacks = {
+  Impact: 'Impact, "Arial Narrow", sans-serif',
+  Arial: "Arial, sans-serif",
+  Georgia: "Georgia, serif",
+  Verdana: "Verdana, sans-serif",
+  "Courier New": '"Courier New", monospace',
+};
 
 const { userId, overlaySignature } = document.body.dataset;
 const overlayPath = `/overlay-events/${encodeURIComponent(userId)}/${encodeURIComponent(overlaySignature)}`;
