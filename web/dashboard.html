@@ -85,7 +85,11 @@
         <form id="settings-form">
           <label class="field start-field">
             <span>Starting time</span>
-            <span class="input-with-unit"><input name="start_hours" type="number" min="0.0166667" max="24" step="any" required><small>hours</small></span>
+            <span class="start-time-inputs">
+              <span class="input-with-unit"><input name="start_hours" type="number" min="0" max="24" step="1" aria-label="Starting time hours" required><small>hours</small></span>
+              <span class="input-with-unit"><input name="start_minutes" type="number" min="0" max="59" step="1" aria-label="Starting time minutes" required><small>minutes</small></span>
+              <span class="input-with-unit"><input name="start_seconds" type="number" min="0" max="59" step="1" aria-label="Starting time seconds" required><small>seconds</small></span>
+            </span>
           </label>
           <div class="rule-list">
             <label class="rule-row">

@@ -97,7 +97,9 @@ function renderTimer(timer, settings) {
   const signature = JSON.stringify(settings);
   if (settings && signature !== currentSettingsSignature) {
     currentSettingsSignature = signature;
-    form.elements.start_hours.value = Number((settings.start_seconds / 3600).toFixed(4));
+    form.elements.start_hours.value = Math.floor(settings.start_seconds / 3600);
+    form.elements.start_minutes.value = Math.floor((settings.start_seconds % 3600) / 60);
+    form.elements.start_seconds.value = settings.start_seconds % 60;
     for (const [name, enabled] of Object.entries(settings.events)) {
       form.elements[name].checked = enabled;
     }
@@ -239,11 +241,24 @@ function valueAsSeconds(form, name) {
 }
 
 function valueAsStartSeconds(form) {
-  const hours = Number(form.elements.start_hours.value);
-  if (!Number.isFinite(hours) || hours < 1 / 60 || hours > 24) {
+  const hours = valueAsInt(form, "start_hours");
+  const minutes = valueAsInt(form, "start_minutes");
+  const seconds = valueAsInt(form, "start_seconds");
+  if (
+    hours < 0 ||
+    hours > 24 ||
+    minutes < 0 ||
+    minutes > 59 ||
+    seconds < 0 ||
+    seconds > 59
+  ) {
+    throw new Error("Starting time fields must use 0–24 hours and 0–59 minutes and seconds.");
+  }
+  const totalSeconds = hours * 3600 + minutes * 60 + seconds;
+  if (totalSeconds < 60 || totalSeconds > 24 * 3600) {
     throw new Error("Starting time must be between 1 minute and 24 hours.");
   }
-  return Math.round(hours * 3600);
+  return totalSeconds;
 }
 
 byId("connect-button").addEventListener("click", async () => {

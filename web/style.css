@@ -93,7 +93,9 @@ input:focus { border-color: var(--blue-dark); }
 .panel { padding: 22px; }
 .panel-heading { margin-bottom: 18px; }
 .panel-heading .muted { margin: 0; }
-.start-field { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 16px; border-bottom: 1px solid var(--line); color: #d7e4da; font-size: 12px; }
+.start-field { display: grid; gap: 10px; padding: 12px 0 16px; border-bottom: 1px solid var(--line); color: #d7e4da; font-size: 12px; }
+.start-time-inputs { display: flex; flex-wrap: wrap; gap: 12px; }
+.start-time-inputs input[type="number"] { width: 68px; }
 .input-with-unit { display: inline-flex; align-items: center; gap: 7px; }
 .input-with-unit small { color: var(--muted); font-size: 10px; white-space: nowrap; }
 .overlay-appearance { margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
