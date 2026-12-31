@@ -136,6 +136,11 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"form.elements.start_minutes.value", script.data)
         self.assertIn(b"form.elements.start_seconds.value", script.data)
         self.assertIn(b"hours * 3600 + minutes * 60 + seconds", script.data)
+        time_increment_fields = script.data.split(
+            b"const timeIncrementFields = new Set([", 1
+        )[1].split(b"]);", 1)[0]
+        self.assertIn(b'"tier2_gift_subscription_seconds"', time_increment_fields)
+        self.assertIn(b'"tier3_gift_subscription_seconds"', time_increment_fields)
         self.assertIn(b'state.profile.display_name || state.profile.login', script.data)
         self.assertIn(b'byId("streamer-heading-name").textContent', script.data)
         script.close()

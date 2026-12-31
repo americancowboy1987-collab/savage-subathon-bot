@@ -31,6 +31,8 @@ const timeIncrementFields = new Set([
   "tier2_subscription_seconds",
   "tier3_subscription_seconds",
   "gift_subscription_seconds",
+  "tier2_gift_subscription_seconds",
+  "tier3_gift_subscription_seconds",
   "bits_seconds_per_unit",
   "raid_seconds_per_viewer",
   "raid_max_seconds",
