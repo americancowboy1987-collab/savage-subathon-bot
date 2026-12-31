@@ -78,7 +78,8 @@ class PublicAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b"YouTube", response.data)
-        self.assertIn(b'name="start_minutes"', response.data)
+        self.assertIn(b'name="start_hours"', response.data)
+        self.assertIn(b'<small>hours</small>', response.data)
         self.assertIn(b"minutes</small>", response.data)
         self.assertIn(b"minutes each", response.data)
         self.assertIn(b"Broadcaster chat commands", response.data)
@@ -100,11 +101,16 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b'name="overlay_gradient_enabled" type="checkbox"', response.data)
         self.assertIn(b'name="overlay_gradient_top_color" type="color"', response.data)
         self.assertIn(b'name="overlay_gradient_bottom_color" type="color"', response.data)
+        self.assertIn(b'name="overlay_outline_enabled" type="checkbox"', response.data)
+        self.assertIn(b'name="overlay_outline_color" type="color"', response.data)
+        self.assertIn(b'name="overlay_outline_width" type="number"', response.data)
         response.close()
 
         script = self.client.get("/static/dashboard.js", base_url=self.base_url)
         self.assertIn(b"return Math.round(minutes * 60)", script.data)
         self.assertIn(b"value / 60", script.data)
+        self.assertIn(b"form.elements.start_hours.value", script.data)
+        self.assertIn(b"hours * 3600", script.data)
         self.assertIn(b'state.profile.display_name || state.profile.login', script.data)
         self.assertIn(b'byId("streamer-heading-name").textContent', script.data)
         script.close()
@@ -182,6 +188,9 @@ class PublicAppTests(unittest.TestCase):
                     "gradient_enabled": True,
                     "gradient_top_color": "#FFFFFF",
                     "gradient_bottom_color": "#F04A88",
+                    "outline_enabled": True,
+                    "outline_color": "#111111",
+                    "outline_width": 3,
                 },
             },
             headers={"X-CSRF-Token": "csrf-one"},
@@ -207,6 +216,9 @@ class PublicAppTests(unittest.TestCase):
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#F04A88",
+                "outline_enabled": True,
+                "outline_color": "#111111",
+                "outline_width": 3,
             },
         )
         self.assertEqual(payload["streamer_name"], "Streamer 1001")

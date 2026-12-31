@@ -236,6 +236,9 @@ class SubathonStateTests(unittest.TestCase):
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#123456",
+                "outline_enabled": True,
+                "outline_color": "#000000",
+                "outline_width": 3,
             },
         })
         restored = app.SubathonState(self.state_path)
@@ -248,6 +251,9 @@ class SubathonStateTests(unittest.TestCase):
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#123456",
+                "outline_enabled": True,
+                "outline_color": "#000000",
+                "outline_width": 3,
             },
         )
 
@@ -281,6 +287,14 @@ class SubathonStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.state.update_settings({
                 "overlay": {"gradient_bottom_color": "blue"},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            appearance,
+        )
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"outline_width": 6},
             })
         self.assertEqual(
             self.state.snapshot()["settings"]["overlay"],

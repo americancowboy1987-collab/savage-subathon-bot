@@ -86,7 +86,7 @@ function renderTimer(timer, settings) {
   const signature = JSON.stringify(settings);
   if (settings && signature !== currentSettingsSignature) {
     currentSettingsSignature = signature;
-    form.elements.start_minutes.value = Math.floor(settings.start_seconds / 60);
+    form.elements.start_hours.value = Number((settings.start_seconds / 3600).toFixed(4));
     for (const [name, enabled] of Object.entries(settings.events)) {
       form.elements[name].checked = enabled;
     }
@@ -100,9 +100,16 @@ function renderTimer(timer, settings) {
     form.elements.overlay_gradient_enabled.checked = settings.overlay.gradient_enabled;
     form.elements.overlay_gradient_top_color.value = settings.overlay.gradient_top_color;
     form.elements.overlay_gradient_bottom_color.value = settings.overlay.gradient_bottom_color;
+    form.elements.overlay_outline_enabled.checked = settings.overlay.outline_enabled;
+    form.elements.overlay_outline_color.value = settings.overlay.outline_color;
+    form.elements.overlay_outline_width.value = settings.overlay.outline_width;
     byId("overlay-gradient-controls").classList.toggle(
       "hidden",
       !settings.overlay.gradient_enabled,
+    );
+    byId("overlay-outline-controls").classList.toggle(
+      "hidden",
+      !settings.overlay.outline_enabled,
     );
     form.elements.hype_train_2x_enabled.checked = settings.hype_train_2x_enabled;
   }
@@ -205,6 +212,14 @@ function valueAsSeconds(form, name) {
     throw new Error(`${name.replaceAll("_", " ")} must be between 0 and 1440 minutes.`);
   }
   return Math.round(minutes * 60);
+}
+
+function valueAsStartSeconds(form) {
+  const hours = Number(form.elements.start_hours.value);
+  if (!Number.isFinite(hours) || hours < 1 / 60 || hours > 24) {
+    throw new Error("Starting time must be between 1 minute and 24 hours.");
+  }
+  return Math.round(hours * 3600);
 }
 
 byId("connect-button").addEventListener("click", async () => {
@@ -311,7 +326,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
     ]) increments[name] = valueAsSeconds(form, name);
     increments.bits_per_unit = valueAsInt(form, "bits_per_unit");
     await post("/api/settings", {
-      start_seconds: valueAsInt(form, "start_minutes") * 60,
+      start_seconds: valueAsStartSeconds(form),
       events,
       increments,
       hype_train_2x_enabled: form.elements.hype_train_2x_enabled.checked,
@@ -321,6 +336,9 @@ byId("settings-form").addEventListener("submit", async (event) => {
         gradient_enabled: form.elements.overlay_gradient_enabled.checked,
         gradient_top_color: form.elements.overlay_gradient_top_color.value,
         gradient_bottom_color: form.elements.overlay_gradient_bottom_color.value,
+        outline_enabled: form.elements.overlay_outline_enabled.checked,
+        outline_color: form.elements.overlay_outline_color.value,
+        outline_width: valueAsInt(form, "overlay_outline_width"),
       },
     });
     currentSettingsSignature = null;
@@ -335,6 +353,9 @@ byId("settings-form").addEventListener("submit", async (event) => {
 
 byId("settings-form").elements.overlay_gradient_enabled.addEventListener("change", (event) => {
   byId("overlay-gradient-controls").classList.toggle("hidden", !event.currentTarget.checked);
+});
+byId("settings-form").elements.overlay_outline_enabled.addEventListener("change", (event) => {
+  byId("overlay-outline-controls").classList.toggle("hidden", !event.currentTarget.checked);
 });
 
 const stream = new EventSource("/events");

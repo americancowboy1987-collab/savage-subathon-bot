@@ -38,6 +38,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "gradient_enabled": False,
         "gradient_top_color": "#FFFFFF",
         "gradient_bottom_color": "#78A9FF",
+        "outline_enabled": False,
+        "outline_color": "#000000",
+        "outline_width": 2,
     },
     "events": {
         "follows": True,
@@ -163,11 +166,28 @@ class SubathonState:
                     self.settings["overlay"]["gradient_bottom_color"],
                 )
             )
+            outline_enabled = saved_overlay.get(
+                "outline_enabled", self.settings["overlay"]["outline_enabled"]
+            )
+            if not isinstance(outline_enabled, bool):
+                raise ValueError("overlay outline setting must be enabled or disabled.")
+            outline_color = self._overlay_color(
+                saved_overlay.get("outline_color", self.settings["overlay"]["outline_color"])
+            )
+            outline_width = self._bounded_int(
+                saved_overlay.get("outline_width", self.settings["overlay"]["outline_width"]),
+                1,
+                5,
+                "overlay outline width",
+            )
             self.settings["overlay"]["color"] = overlay_color
             self.settings["overlay"]["font"] = overlay_font
             self.settings["overlay"]["gradient_enabled"] = gradient_enabled
             self.settings["overlay"]["gradient_top_color"] = gradient_top_color
             self.settings["overlay"]["gradient_bottom_color"] = gradient_bottom_color
+            self.settings["overlay"]["outline_enabled"] = outline_enabled
+            self.settings["overlay"]["outline_color"] = outline_color
+            self.settings["overlay"]["outline_width"] = outline_width
             self.running = bool(saved_timer.get("running", False))
             self.remaining_seconds = self._bounded_int(
                 saved_timer.get("remaining_seconds", self.settings["start_seconds"]),
@@ -338,6 +358,18 @@ class SubathonState:
             if "gradient_bottom_color" in overlay:
                 updated["overlay"]["gradient_bottom_color"] = self._overlay_color(
                     overlay["gradient_bottom_color"]
+                )
+            if "outline_enabled" in overlay:
+                if not isinstance(overlay["outline_enabled"], bool):
+                    raise ValueError("overlay outline setting must be enabled or disabled.")
+                updated["overlay"]["outline_enabled"] = overlay["outline_enabled"]
+            if "outline_color" in overlay:
+                updated["overlay"]["outline_color"] = self._overlay_color(
+                    overlay["outline_color"]
+                )
+            if "outline_width" in overlay:
+                updated["overlay"]["outline_width"] = self._bounded_int(
+                    overlay["outline_width"], 1, 5, "overlay outline width"
                 )
             self.settings = updated
             self._save_locked()
