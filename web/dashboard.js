@@ -1,0 +1,229 @@
+const formatTime = (seconds) => {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return [hours, minutes, secs].map((part) => String(part).padStart(2, "0")).join(":");
+};
+
+const byId = (id) => document.getElementById(id);
+let toastTimer;
+let currentSettingsSignature;
+let csrfToken = "";
+
+function showToast(message) {
+  const toast = byId("toast");
+  toast.textContent = message;
+  toast.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
+}
+
+async function post(path, body = {}) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Request failed.");
+  return payload;
+}
+
+function renderConnection(connection) {
+  const pill = byId("connection-pill");
+  const connected = Boolean(connection.connected);
+  pill.textContent = connected ? "TWITCH CONNECTED" : "TWITCH OFFLINE";
+  pill.className = `pill ${connected ? "online" : "offline"}`;
+  byId("connection-title").textContent = connection.username ? `@${connection.username}` : connection.status;
+  byId("connection-detail").textContent = connection.status;
+  byId("connect-button").classList.toggle("hidden", connected);
+  byId("disconnect-button").classList.toggle("hidden", !connected);
+  const list = byId("subscription-list");
+  list.replaceChildren();
+  for (const name of connection.subscriptions || []) {
+    const item = document.createElement("li");
+    item.textContent = name;
+    list.append(item);
+  }
+  const warning = byId("connection-warning");
+  const warnings = connection.warnings || [];
+  warning.textContent = warnings.join(" · ");
+  warning.classList.toggle("hidden", warnings.length === 0);
+}
+
+function renderTimer(timer, settings) {
+  byId("timer-display").textContent = formatTime(timer.remaining_seconds);
+  byId("timer-state").textContent = timer.running ? "RUNNING" : "PAUSED";
+  byId("timer-state").className = `pill ${timer.running ? "online" : ""}`;
+  const form = byId("settings-form");
+  const signature = JSON.stringify(settings);
+  if (settings && signature !== currentSettingsSignature) {
+    currentSettingsSignature = signature;
+    form.elements.start_minutes.value = Math.floor(settings.start_seconds / 60);
+    for (const [name, enabled] of Object.entries(settings.events)) {
+      form.elements[name].checked = enabled;
+    }
+    for (const [name, value] of Object.entries(settings.increments)) {
+      form.elements[name].value = value;
+    }
+  }
+}
+
+function renderEvents(events) {
+  const list = byId("event-list");
+  list.replaceChildren();
+  if (!events.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "No events yet. Connect Twitch to start listening.";
+    list.append(empty);
+    return;
+  }
+  const icons = {
+    "New follower": "🐾",
+    "New subscription": "⭐",
+    "Tier 1 subscription": "⭐",
+    "Tier 2 subscription": "🌟",
+    "Tier 3 subscription": "💎",
+    "Manual time added": "⏱️",
+  };
+  for (const event of events) {
+    const row = document.createElement("div");
+    row.className = "event-item";
+    const icon = document.createElement("span");
+    icon.className = "event-icon";
+    icon.textContent = icons[event.label] || (event.label.includes("Raid") ? "🚀" : event.label.includes("Bits") ? "💜" : "🎁");
+    const copy = document.createElement("span");
+    const label = document.createElement("strong");
+    label.textContent = `${event.user || "Savage"} · ${event.label}`;
+    const timestamp = document.createElement("small");
+    timestamp.textContent = new Date(event.created_at * 1000).toLocaleTimeString();
+    copy.append(label, timestamp);
+    const added = document.createElement("span");
+    added.className = "event-added";
+    added.textContent = `+${formatTime(event.seconds_added)}`;
+    row.append(icon, copy, added);
+    list.append(row);
+  }
+}
+
+function render(state) {
+  csrfToken = state.csrf_token || csrfToken;
+  renderConnection(state.connection);
+  renderTimer(state.timer, state.settings);
+  renderEvents(state.latest_events || []);
+  if (state.profile) {
+    byId("connection-title").textContent = `@${state.profile.display_name || state.profile.login}`;
+  }
+  if (state.overlay_url) {
+    byId("overlay-link").href = state.overlay_url;
+    byId("overlay-url").textContent = state.overlay_url;
+  }
+}
+
+async function refresh() {
+  const response = await fetch("/api/state", { cache: "no-store" });
+  if (!response.ok) throw new Error("Could not load app state.");
+  render(await response.json());
+}
+
+function valueAsInt(form, name) {
+  const value = Number(form.elements[name].value);
+  if (!Number.isInteger(value)) throw new Error(`${name.replaceAll("_", " ")} must be a whole number.`);
+  return value;
+}
+
+byId("connect-button").addEventListener("click", async () => {
+  try {
+    await post("/api/connect");
+    showToast("Twitch authorization starting. Finish the sign-in in your browser.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("disconnect-button").addEventListener("click", async () => {
+  try {
+    await post("/api/disconnect");
+    showToast("Twitch disconnected.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("logout-button").addEventListener("click", async () => {
+  try {
+    const response = await fetch("/logout", {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken },
+    });
+    if (!response.ok) throw new Error("Could not sign out.");
+    window.location.assign("/login");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("start-button").addEventListener("click", async () => {
+  try { await post("/api/timer/start"); } catch (error) { showToast(error.message); }
+});
+byId("pause-button").addEventListener("click", async () => {
+  try { await post("/api/timer/pause"); } catch (error) { showToast(error.message); }
+});
+byId("reset-button").addEventListener("click", async () => {
+  try { await post("/api/timer/reset"); } catch (error) { showToast(error.message); }
+});
+byId("add-time-button").addEventListener("click", async () => {
+  try {
+    const minutes = Number(byId("manual-minutes").value);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      throw new Error("Choose a whole number of minutes from 1 to 1440.");
+    }
+    await post("/api/timer/add", { seconds: minutes * 60 });
+    showToast(`${minutes} minute(s) added.`);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const message = byId("settings-message");
+  try {
+    const events = {};
+    for (const name of ["follows", "subscriptions", "gift_subscriptions", "bits", "raids"]) {
+      events[name] = form.elements[name].checked;
+    }
+    const increments = {};
+    for (const name of [
+      "follow_seconds",
+      "subscription_seconds",
+      "gift_subscription_seconds",
+      "bits_per_unit",
+      "bits_seconds_per_unit",
+      "raid_seconds_per_viewer",
+      "raid_max_seconds",
+    ]) increments[name] = valueAsInt(form, name);
+    await post("/api/settings", {
+      start_seconds: valueAsInt(form, "start_minutes") * 60,
+      events,
+      increments,
+    });
+    currentSettingsSignature = null;
+    message.textContent = "Rules saved.";
+    showToast("Subathon rules saved.");
+    await refresh();
+  } catch (error) {
+    message.textContent = error.message;
+    showToast(error.message);
+  }
+});
+
+const stream = new EventSource("/events");
+stream.onmessage = (event) => {
+  try { render(JSON.parse(event.data)); } catch (error) { console.error("Bad state update", error); }
+};
+stream.onerror = () => byId("connection-detail").textContent = "Reconnecting to Savage Subathon…";
+refresh().catch((error) => showToast(error.message));

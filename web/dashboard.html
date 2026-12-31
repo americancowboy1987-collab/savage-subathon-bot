@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Savage Subathon</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">🐺</span>
+        <span><strong>SAVAGE</strong><small>SUBATHON CONTROL</small></span>
+      </a>
+      <div class="top-actions">
+        <span id="connection-pill" class="pill offline">TWITCH OFFLINE</span>
+        <a id="overlay-link" class="button button-quiet" href="#" target="_blank" rel="noreferrer">Open OBS overlay ↗</a>
+        <button id="logout-button" class="button button-quiet" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="eyebrow">YOUR STREAM. YOUR RULES.</p>
+        <h1>Savage is<br><span>on the clock.</span></h1>
+        <p class="hero-copy">Your Twitch events add time to a personal countdown, with a live activity feed and a private OBS overlay link.</p>
+      </div>
+      <div class="connect-card">
+        <div class="card-title-row">
+          <div>
+            <p class="eyebrow">TWITCH CONNECTION</p>
+            <h2 id="connection-title">Not connected</h2>
+          </div>
+          <span class="twitch-mark">T</span>
+        </div>
+        <p id="connection-detail" class="muted">Twitch account</p>
+        <button id="connect-button" class="button button-primary">Reconnect Twitch</button>
+        <button id="disconnect-button" class="button button-quiet hidden">Disconnect</button>
+        <ul id="subscription-list" class="subscription-list"></ul>
+        <p id="connection-warning" class="warning hidden"></p>
+      </div>
+    </section>
+
+    <section class="timer-card">
+      <div class="timer-heading">
+        <div>
+          <p class="eyebrow">SAVAGE COUNTDOWN</p>
+          <h2>Subathon timer</h2>
+        </div>
+        <span id="timer-state" class="pill">PAUSED</span>
+      </div>
+      <div id="timer-display" class="timer-display">01:00:00</div>
+      <div class="timer-controls">
+        <button id="start-button" class="button button-primary">Start timer</button>
+        <button id="pause-button" class="button button-quiet">Pause</button>
+        <button id="reset-button" class="button button-quiet">Reset</button>
+        <div class="manual-add">
+          <input id="manual-minutes" type="number" min="1" max="1440" value="5" aria-label="Minutes to add">
+          <button id="add-time-button" class="button button-quiet">Add minutes</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="content-grid">
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">TIME RULES</p>
+            <h2>Event increments</h2>
+          </div>
+          <span class="muted">Changes save to your account</span>
+        </div>
+        <form id="settings-form">
+          <label class="field start-field">
+            <span>Starting time</span>
+            <span class="input-with-unit"><input name="start_minutes" type="number" min="1" max="1440" required><small>minutes</small></span>
+          </label>
+          <div class="rule-list">
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="follows" type="checkbox"><span>Follows</span></span>
+              <span class="input-with-unit"><input name="follow_seconds" type="number" min="0" max="86400"><small>seconds</small></span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="subscriptions" type="checkbox"><span>Subscriptions</span></span>
+              <span class="input-with-unit"><input name="subscription_seconds" type="number" min="0" max="86400"><small>seconds each</small></span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="gift_subscriptions" type="checkbox"><span>Gift subscriptions</span></span>
+              <span class="input-with-unit"><input name="gift_subscription_seconds" type="number" min="0" max="86400"><small>seconds each</small></span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="bits" type="checkbox"><span>Bits</span></span>
+              <span class="compound-input">
+                <span class="input-with-unit"><input name="bits_per_unit" type="number" min="1" max="100000"><small>Bits</small></span>
+                <span class="equals">=</span>
+                <span class="input-with-unit"><input name="bits_seconds_per_unit" type="number" min="0" max="86400"><small>seconds</small></span>
+              </span>
+            </label>
+            <label class="rule-row">
+              <span class="rule-toggle"><input name="raids" type="checkbox"><span>Raids</span></span>
+              <span class="compound-input">
+                <span class="input-with-unit"><input name="raid_seconds_per_viewer" type="number" min="0" max="86400"><small>seconds / viewer</small></span>
+                <span class="input-with-unit"><input name="raid_max_seconds" type="number" min="0" max="86400"><small>raid cap</small></span>
+              </span>
+            </label>
+          </div>
+          <div class="form-footer">
+            <p id="settings-message" class="muted" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Save rules</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel events-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">LIVE FEED</p>
+            <h2>Pack activity</h2>
+          </div>
+          <span class="live-dot">● LIVE</span>
+        </div>
+        <div id="event-list" class="event-list"><p class="empty-state">No events yet. Connect Twitch to start listening.</p></div>
+      </section>
+    </div>
+
+    <footer>
+      <span>SAVAGE SUBATHON · YOUR CONTROL ROOM</span>
+      <span>OBS browser source: <code id="overlay-url">Loading…</code></span>
+    </footer>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>

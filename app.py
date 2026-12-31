@@ -1,0 +1,721 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import queue
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from twitchAPI.eventsub.websocket import EventSubWebsocket
+from twitchAPI.oauth import UserAuthenticator
+from twitchAPI.twitch import Twitch
+from twitchAPI.type import AuthScope
+
+
+ROOT = Path(__file__).resolve().parent
+WEB_ROOT = ROOT / "web"
+DATA_ROOT = ROOT / "data"
+STATE_PATH = DATA_ROOT / "state.json"
+HOST = "127.0.0.1"
+PORT = 8765
+MAX_EVENT_SECONDS = 24 * 60 * 60
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "start_seconds": 3600,
+    "events": {
+        "follows": True,
+        "subscriptions": True,
+        "gift_subscriptions": True,
+        "bits": True,
+        "raids": True,
+    },
+    "increments": {
+        "follow_seconds": 60,
+        "subscription_seconds": 600,
+        "gift_subscription_seconds": 600,
+        "bits_per_unit": 100,
+        "bits_seconds_per_unit": 60,
+        "raid_seconds_per_viewer": 1,
+        "raid_max_seconds": 3600,
+    },
+}
+
+
+def load_local_env() -> None:
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return
+    try:
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    except OSError as exc:
+        logging.error("Could not read local environment file: %s", exc)
+
+
+class SubathonState:
+    def __init__(self, path: Path = STATE_PATH, on_change: Any | None = None):
+        self.path = path
+        self.on_change = on_change
+        self.lock = threading.RLock()
+        self.settings = json.loads(json.dumps(DEFAULT_SETTINGS))
+        self.running = False
+        self.remaining_seconds = DEFAULT_SETTINGS["start_seconds"]
+        self.ends_at: float | None = None
+        self.latest_events: list[dict[str, Any]] = []
+        self.connection: dict[str, Any] = {
+            "connected": False,
+            "status": "Not connected",
+            "username": None,
+            "subscriptions": [],
+            "warnings": [],
+        }
+        self._load()
+
+    def _publish(self) -> None:
+        if self.on_change is not None:
+            self.on_change(self)
+        else:
+            publish_state(self)
+
+    def _load(self) -> None:
+        if not self.path.exists():
+            return
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            saved_settings = data.get("settings", {})
+            saved_timer = data.get("timer", {})
+            self.settings["start_seconds"] = self._bounded_int(
+                saved_settings.get("start_seconds", self.settings["start_seconds"]),
+                60,
+                MAX_EVENT_SECONDS,
+                "start_seconds",
+            )
+            for name in self.settings["events"]:
+                value = saved_settings.get("events", {}).get(name)
+                if isinstance(value, bool):
+                    self.settings["events"][name] = value
+            for name, default in self.settings["increments"].items():
+                maximum = 100000 if name == "bits_per_unit" else MAX_EVENT_SECONDS
+                self.settings["increments"][name] = self._bounded_int(
+                    saved_settings.get("increments", {}).get(name, default),
+                    1 if name == "bits_per_unit" else 0,
+                    maximum,
+                    name,
+                )
+            self.running = bool(saved_timer.get("running", False))
+            self.remaining_seconds = self._bounded_int(
+                saved_timer.get("remaining_seconds", self.settings["start_seconds"]),
+                0,
+                MAX_EVENT_SECONDS,
+                "remaining_seconds",
+            )
+            end_time = saved_timer.get("ends_at")
+            self.ends_at = float(end_time) if self.running and end_time is not None else None
+            if self.running and self.ends_at is None:
+                self.running = False
+            self.latest_events = [
+                event for event in data.get("latest_events", [])
+                if isinstance(event, dict)
+            ][:20]
+            self._remaining_locked()
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            logging.error("Could not load saved subathon state; using defaults: %s", exc)
+
+    @staticmethod
+    def _bounded_int(value: Any, minimum: int, maximum: int, name: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{name} must be a whole number.")
+        if not minimum <= value <= maximum:
+            raise ValueError(f"{name} must be between {minimum} and {maximum}.")
+        return value
+
+    def _remaining_locked(self) -> int:
+        if self.running and self.ends_at is not None:
+            remaining = max(0, int(self.ends_at - time.time()))
+            if remaining == 0:
+                self.running = False
+                self.ends_at = None
+                self.remaining_seconds = 0
+                self._save_locked()
+            return remaining
+        return self.remaining_seconds
+
+    def _save_locked(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "settings": self.settings,
+            "timer": {
+                "running": self.running,
+                "remaining_seconds": self._remaining_locked_without_save(),
+                "ends_at": self.ends_at,
+            },
+            "latest_events": self.latest_events[:20],
+        }
+        temporary = self.path.with_suffix(".tmp")
+        try:
+            temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(temporary, self.path)
+        except OSError as exc:
+            logging.error("Could not save subathon state: %s", exc)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                logging.error("Could not remove temporary state file: %s", cleanup_exc)
+
+    def _remaining_locked_without_save(self) -> int:
+        if self.running and self.ends_at is not None:
+            return max(0, int(self.ends_at - time.time()))
+        return self.remaining_seconds
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            remaining = self._remaining_locked()
+            return {
+                "timer": {
+                    "running": self.running,
+                    "remaining_seconds": remaining,
+                    "ends_at": self.ends_at,
+                },
+                "settings": json.loads(json.dumps(self.settings)),
+                "latest_events": list(self.latest_events),
+                "connection": json.loads(json.dumps(self.connection)),
+            }
+
+    def set_connection(
+        self,
+        status: str,
+        connected: bool = False,
+        username: str | None = None,
+        subscriptions: list[str] | None = None,
+        warnings: list[str] | None = None,
+    ) -> None:
+        with self.lock:
+            self.connection = {
+                "connected": connected,
+                "status": status,
+                "username": username,
+                "subscriptions": subscriptions or [],
+                "warnings": warnings or [],
+            }
+        self._publish()
+
+    def update_settings(self, data: dict[str, Any]) -> None:
+        with self.lock:
+            updated = json.loads(json.dumps(self.settings))
+            if "start_seconds" in data:
+                updated["start_seconds"] = self._bounded_int(
+                    data["start_seconds"], 60, MAX_EVENT_SECONDS, "start_seconds"
+                )
+            events = data.get("events", {})
+            if not isinstance(events, dict):
+                raise ValueError("events must be an object.")
+            for name in updated["events"]:
+                if name in events:
+                    if not isinstance(events[name], bool):
+                        raise ValueError(f"{name} must be enabled or disabled.")
+                    updated["events"][name] = events[name]
+            increments = data.get("increments", {})
+            if not isinstance(increments, dict):
+                raise ValueError("increments must be an object.")
+            for name in updated["increments"]:
+                if name in increments:
+                    minimum = 1 if name == "bits_per_unit" else 0
+                    maximum = 100000 if name == "bits_per_unit" else MAX_EVENT_SECONDS
+                    updated["increments"][name] = self._bounded_int(
+                        increments[name], minimum, maximum, name
+                    )
+            self.settings = updated
+            self._save_locked()
+        self._publish()
+
+    def start(self) -> None:
+        with self.lock:
+            remaining = self._remaining_locked()
+            if remaining <= 0:
+                remaining = self.settings["start_seconds"]
+            self.remaining_seconds = remaining
+            self.ends_at = time.time() + remaining
+            self.running = True
+            self._save_locked()
+        self._publish()
+
+    def pause(self) -> None:
+        with self.lock:
+            self.remaining_seconds = self._remaining_locked()
+            self.running = False
+            self.ends_at = None
+            self._save_locked()
+        self._publish()
+
+    def reset(self) -> None:
+        with self.lock:
+            self.running = False
+            self.ends_at = None
+            self.remaining_seconds = self.settings["start_seconds"]
+            self._save_locked()
+        self._publish()
+
+    def add_time(self, seconds: int, label: str, user: str = "Savage") -> None:
+        if seconds <= 0:
+            return
+        seconds = min(seconds, MAX_EVENT_SECONDS)
+        with self.lock:
+            remaining = self._remaining_locked()
+            total = min(remaining + seconds, MAX_EVENT_SECONDS)
+            seconds_added = total - remaining
+            if self.running:
+                self.ends_at = time.time() + total
+            else:
+                self.remaining_seconds = total
+            if seconds_added:
+                self.latest_events.insert(0, {
+                    "label": label,
+                    "user": user,
+                    "seconds_added": seconds_added,
+                    "created_at": time.time(),
+                })
+                self.latest_events = self.latest_events[:20]
+            self._save_locked()
+        self._publish()
+
+
+STATE = SubathonState()
+APP_LOOP: asyncio.AbstractEventLoop | None = None
+EVENT_CLIENTS: set[queue.Queue[str]] = set()
+EVENT_CLIENTS_LOCK = threading.Lock()
+
+
+def publish_state(state: SubathonState | None = None) -> None:
+    message = json.dumps((state or STATE).snapshot(), separators=(",", ":"))
+    with EVENT_CLIENTS_LOCK:
+        clients = list(EVENT_CLIENTS)
+    for client in clients:
+        try:
+            if client.full():
+                client.get_nowait()
+            client.put_nowait(message)
+        except (queue.Empty, queue.Full):
+            pass
+
+
+class TwitchController:
+    def __init__(self, state: SubathonState | None = None) -> None:
+        self.state = state or STATE
+        self.client: Twitch | None = None
+        self.eventsub: EventSubWebsocket | None = None
+        self.user_id: str | None = None
+        self.username: str | None = None
+        self.connecting = False
+
+    def request_connect(self) -> None:
+        if self.connecting or self.client is not None:
+            return
+        self.connecting = True
+        asyncio.create_task(self.connect())
+
+    def request_connect_with_tokens(
+        self, access_token: str, refresh_token: str, scopes: list[str]
+    ) -> None:
+        if self.connecting or self.client is not None:
+            return
+        self.connecting = True
+        asyncio.create_task(self.connect(access_token, refresh_token, scopes))
+
+    async def connect(
+        self,
+        access_token: str | None = None,
+        refresh_token: str | None = None,
+        granted_scopes: list[str] | None = None,
+    ) -> None:
+        client: Twitch | None = None
+        eventsub: EventSubWebsocket | None = None
+        try:
+            client_id = os.environ.get("TWITCH_CLIENT_ID", "").strip()
+            client_secret = os.environ.get("TWITCH_CLIENT_SECRET", "").strip()
+            if not client_id or not client_secret:
+                raise RuntimeError(
+                    "Set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in .env before connecting."
+                )
+
+            self.state.set_connection("Opening Twitch authorization in your browser…")
+            required_scopes = [
+                AuthScope.MODERATOR_READ_FOLLOWERS,
+                AuthScope.CHANNEL_READ_SUBSCRIPTIONS,
+                AuthScope.BITS_READ,
+            ]
+            client = await Twitch(client_id, client_secret)
+            if access_token is None:
+                auth = UserAuthenticator(
+                    client,
+                    required_scopes,
+                    force_verify=True,
+                    url="http://localhost:17563",
+                    host="127.0.0.1",
+                    port=17563,
+                )
+                token, refresh_token = await auth.authenticate()
+                scopes = required_scopes
+            else:
+                token = access_token
+                scopes = [AuthScope(scope) for scope in (granted_scopes or [])]
+            await client.set_user_authentication(token, scopes, refresh_token)
+
+            broadcaster = None
+            async for user in client.get_users():
+                broadcaster = user
+                break
+            if broadcaster is None or not getattr(broadcaster, "id", None):
+                raise RuntimeError("Twitch did not return the authorized broadcaster account.")
+
+            self.client = client
+            self.user_id = str(broadcaster.id)
+            self.username = str(broadcaster.login)
+            eventsub = EventSubWebsocket(client)
+            self.eventsub = eventsub
+            eventsub.start()
+
+            async def on_follow(data: Any) -> None:
+                if not self.state.snapshot()["settings"]["events"]["follows"]:
+                    return
+                event = data.event
+                seconds = self.state.snapshot()["settings"]["increments"]["follow_seconds"]
+                self.state.add_time(seconds, "New follower", getattr(event, "user_name", None) or "A viewer")
+
+            async def on_subscribe(data: Any) -> None:
+                event = data.event
+                if getattr(event, "is_gift", False):
+                    return
+                settings = self.state.snapshot()["settings"]
+                if not settings["events"]["subscriptions"]:
+                    return
+                seconds = settings["increments"]["subscription_seconds"]
+                tier = getattr(event, "tier", "")
+                label = f"Tier {tier} subscription" if tier else "New subscription"
+                self.state.add_time(seconds, label, getattr(event, "user_name", None) or "A viewer")
+
+            async def on_gift_subscriptions(data: Any) -> None:
+                settings = self.state.snapshot()["settings"]
+                if not settings["events"]["gift_subscriptions"]:
+                    return
+                event = data.event
+                total = max(1, int(getattr(event, "total", 1) or 1))
+                per_gift = settings["increments"]["gift_subscription_seconds"]
+                seconds = min(per_gift * total, MAX_EVENT_SECONDS)
+                giver = getattr(event, "user_name", None) or "Anonymous"
+                self.state.add_time(seconds, f"{total} gifted subscription(s)", giver)
+
+            async def on_cheer(data: Any) -> None:
+                settings = self.state.snapshot()["settings"]
+                if not settings["events"]["bits"]:
+                    return
+                event = data.event
+                bits = max(0, int(getattr(event, "bits", 0) or 0))
+                increments = settings["increments"]
+                units = bits // increments["bits_per_unit"]
+                seconds = min(units * increments["bits_seconds_per_unit"], MAX_EVENT_SECONDS)
+                if seconds:
+                    self.state.add_time(
+                        seconds,
+                        f"{bits:,} Bits",
+                        getattr(event, "user_name", None) or "Anonymous",
+                    )
+
+            async def on_raid(data: Any) -> None:
+                settings = self.state.snapshot()["settings"]
+                if not settings["events"]["raids"]:
+                    return
+                event = data.event
+                viewers = max(0, int(getattr(event, "viewers", 0) or 0))
+                increments = settings["increments"]
+                seconds = min(
+                    viewers * increments["raid_seconds_per_viewer"],
+                    increments["raid_max_seconds"],
+                    MAX_EVENT_SECONDS,
+                )
+                if seconds:
+                    raider = getattr(event, "from_broadcaster_user_name", None) or "Another pack"
+                    self.state.add_time(seconds, f"Raid with {viewers:,} viewers", raider)
+
+            subscriptions = [
+                ("follows", lambda: eventsub.listen_channel_follow_v2(
+                    self.user_id, self.user_id, on_follow
+                )),
+                ("subscriptions", lambda: eventsub.listen_channel_subscribe(
+                    self.user_id, on_subscribe
+                )),
+                ("gift subscriptions", lambda: eventsub.listen_channel_subscription_gift(
+                    self.user_id, on_gift_subscriptions
+                )),
+                ("Bits", lambda: eventsub.listen_channel_cheer(self.user_id, on_cheer)),
+                ("raids", lambda: eventsub.listen_channel_raid(
+                    on_raid, to_broadcaster_user_id=self.user_id
+                )),
+            ]
+            active: list[str] = []
+            warnings: list[str] = []
+            for label, subscribe in subscriptions:
+                try:
+                    await subscribe()
+                    active.append(label)
+                except Exception as exc:
+                    warning = f"{label}: {exc}"
+                    warnings.append(warning)
+                    logging.error("Twitch EventSub subscription failed (%s): %s", label, exc)
+
+            status = f"Connected as @{self.username}"
+            if warnings:
+                status += " — some event subscriptions failed"
+            self.state.set_connection(status, True, self.username, active, warnings)
+        except Exception as exc:
+            logging.exception("Could not connect Twitch")
+            self.state.set_connection(f"Twitch connection failed: {exc}")
+            if eventsub is not None:
+                try:
+                    await eventsub.stop()
+                except Exception as stop_exc:
+                    logging.error("Could not stop partial EventSub connection: %s", stop_exc)
+            if client is not None:
+                try:
+                    await client.close()
+                except Exception as close_exc:
+                    logging.error("Could not close partial Twitch client: %s", close_exc)
+            self.client = None
+            self.eventsub = None
+            self.user_id = None
+            self.username = None
+        finally:
+            self.connecting = False
+
+    async def disconnect(self) -> None:
+        eventsub, client = self.eventsub, self.client
+        self.eventsub = None
+        self.client = None
+        self.user_id = None
+        self.username = None
+        warnings: list[str] = []
+        if eventsub is not None:
+            try:
+                await eventsub.stop()
+            except Exception as exc:
+                warnings.append(f"EventSub shutdown: {exc}")
+                logging.exception("Could not stop Twitch EventSub cleanly")
+        if client is not None:
+            try:
+                await client.close()
+            except Exception as exc:
+                warnings.append(f"Twitch client shutdown: {exc}")
+                logging.exception("Could not close Twitch client cleanly")
+        status = "Disconnected" if not warnings else "Disconnected with cleanup warnings"
+        self.state.set_connection(status, warnings=warnings)
+
+
+CONTROLLER = TwitchController()
+
+
+def schedule_on_loop(callback: Any) -> None:
+    if APP_LOOP is None:
+        raise RuntimeError("The application event loop is not available.")
+    APP_LOOP.call_soon_threadsafe(callback)
+
+
+class LocalRequestHandler(BaseHTTPRequestHandler):
+    server_version = "SavageSubathon/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        logging.info("HTTP %s - %s", self.address_string(), fmt % args)
+
+    def _valid_local_origin(self) -> bool:
+        host = (self.headers.get("Host") or "").lower()
+        if host not in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.lower() in {
+            f"http://localhost:{PORT}",
+            f"http://127.0.0.1:{PORT}",
+        }
+
+    def _send(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        self._send(status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _read_json(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > 65536:
+            raise ValueError("Request body must be no larger than 64 KB.")
+        raw = self.rfile.read(length)
+        value = json.loads(raw.decode("utf-8") or "{}")
+        if not isinstance(value, dict):
+            raise ValueError("Request body must be a JSON object.")
+        return value
+
+    def do_GET(self) -> None:
+        if not self._valid_local_origin():
+            self._send_json(403, {"error": "Only local browser requests are allowed."})
+            return
+        path = urlparse(self.path).path
+        if path == "/api/state":
+            self._send_json(200, STATE.snapshot())
+            return
+        if path == "/events":
+            self._send_events()
+            return
+        files = {
+            "/": ("dashboard.html", "text/html; charset=utf-8"),
+            "/overlay": ("overlay.html", "text/html; charset=utf-8"),
+            "/static/style.css": ("style.css", "text/css; charset=utf-8"),
+            "/static/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
+            "/static/overlay.js": ("overlay.js", "text/javascript; charset=utf-8"),
+        }
+        selected = files.get(path)
+        if selected is None:
+            self._send_json(404, {"error": "Not found."})
+            return
+        filename, content_type = selected
+        try:
+            body = (WEB_ROOT / filename).read_bytes()
+        except OSError as exc:
+            logging.error("Could not read web asset %s: %s", filename, exc)
+            self._send_json(500, {"error": "Could not read the app UI."})
+            return
+        self._send(200, body, content_type)
+
+    def _send_events(self) -> None:
+        client: queue.Queue[str] = queue.Queue(maxsize=1)
+        client.put_nowait(json.dumps(STATE.snapshot(), separators=(",", ":")))
+        with EVENT_CLIENTS_LOCK:
+            EVENT_CLIENTS.add(client)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+
+        def send_chunk(payload: bytes) -> None:
+            self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
+            self.wfile.write(payload + b"\r\n")
+
+        try:
+            while True:
+                try:
+                    payload = client.get(timeout=15)
+                    send_chunk(f"data: {payload}\n\n".encode("utf-8"))
+                except queue.Empty:
+                    send_chunk(b": keep-alive\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            with EVENT_CLIENTS_LOCK:
+                EVENT_CLIENTS.discard(client)
+            try:
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    def do_POST(self) -> None:
+        if not self._valid_local_origin():
+            self._send_json(403, {"error": "Only local browser requests are allowed."})
+            return
+        try:
+            body = self._read_json()
+            path = urlparse(self.path).path
+            if path == "/api/connect":
+                schedule_on_loop(CONTROLLER.request_connect)
+                self._send_json(202, {"ok": True, "message": "Twitch connection starting."})
+            elif path == "/api/disconnect":
+                schedule_on_loop(lambda: asyncio.create_task(CONTROLLER.disconnect()))
+                self._send_json(202, {"ok": True, "message": "Twitch disconnecting."})
+            elif path == "/api/timer/start":
+                STATE.start()
+                self._send_json(200, {"ok": True})
+            elif path == "/api/timer/pause":
+                STATE.pause()
+                self._send_json(200, {"ok": True})
+            elif path == "/api/timer/reset":
+                STATE.reset()
+                self._send_json(200, {"ok": True})
+            elif path == "/api/timer/add":
+                seconds = SubathonState._bounded_int(body.get("seconds"), 1, MAX_EVENT_SECONDS, "seconds")
+                STATE.add_time(seconds, "Manual time added")
+                self._send_json(200, {"ok": True})
+            elif path == "/api/settings":
+                STATE.update_settings(body)
+                self._send_json(200, {"ok": True})
+            else:
+                self._send_json(404, {"error": "Not found."})
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(400, {"error": str(exc)})
+        except RuntimeError as exc:
+            logging.error("Local action failed: %s", exc)
+            self._send_json(503, {"error": str(exc)})
+
+
+class LocalHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+async def timer_broadcast_loop() -> None:
+    while True:
+        publish_state()
+        await asyncio.sleep(1)
+
+
+def main() -> None:
+    global APP_LOOP
+    load_local_env()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    server = LocalHTTPServer((HOST, PORT), LocalRequestHandler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    loop = asyncio.new_event_loop()
+    APP_LOOP = loop
+    asyncio.set_event_loop(loop)
+    ticker = loop.create_task(timer_broadcast_loop())
+    server_thread.start()
+    print(f"Savage Subathon is ready: http://{HOST}:{PORT}")
+    print(f"OBS overlay: http://{HOST}:{PORT}/overlay")
+    try:
+        loop.run_forever()
+    except KeyboardInterrupt:
+        print("\nStopping Savage Subathon…")
+    finally:
+        ticker.cancel()
+        loop.run_until_complete(asyncio.gather(ticker, return_exceptions=True))
+        try:
+            loop.run_until_complete(CONTROLLER.disconnect())
+        except Exception:
+            logging.exception("Error during Twitch shutdown")
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=3)
+        loop.stop()
+        loop.close()
+
+
+if __name__ == "__main__":
+    main()
