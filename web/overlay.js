@@ -35,6 +35,13 @@ function render(state) {
   }
   overlayElement.style.setProperty("--overlay-color", appearance.color);
   overlayElement.style.setProperty("--overlay-font", font);
+  const fontScale = appearance.font_size_percent / 100;
+  overlayElement.style.setProperty(
+    "--overlay-timer-font-size",
+    `clamp(${68 * fontScale}px, ${14 * fontScale}vw, ${106 * fontScale}px)`,
+  );
+  overlayElement.style.setProperty("--overlay-status-font-size", `${9 * fontScale}px`);
+  overlayElement.style.setProperty("--overlay-alert-font-size", `${12 * fontScale}px`);
   overlayElement.style.setProperty("--overlay-gradient-top", appearance.gradient_top_color);
   overlayElement.style.setProperty("--overlay-gradient-bottom", appearance.gradient_bottom_color);
   overlayElement.style.setProperty("--overlay-outline-color", appearance.outline_color);

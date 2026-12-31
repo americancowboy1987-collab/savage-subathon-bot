@@ -98,6 +98,7 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"Hype Trains are detected automatically", response.data)
         self.assertIn(b'name="overlay_color" type="color"', response.data)
         self.assertIn(b'name="overlay_font"', response.data)
+        self.assertIn(b'name="overlay_font_size_percent" type="number"', response.data)
         self.assertIn(b'name="overlay_gradient_enabled" type="checkbox"', response.data)
         self.assertIn(b'name="overlay_gradient_top_color" type="color"', response.data)
         self.assertIn(b'name="overlay_gradient_bottom_color" type="color"', response.data)
@@ -185,6 +186,7 @@ class PublicAppTests(unittest.TestCase):
                 "overlay": {
                     "color": "#F04A88",
                     "font": "Georgia",
+                    "font_size_percent": 125,
                     "gradient_enabled": True,
                     "gradient_top_color": "#FFFFFF",
                     "gradient_bottom_color": "#F04A88",
@@ -213,6 +215,7 @@ class PublicAppTests(unittest.TestCase):
             {
                 "color": "#F04A88",
                 "font": "Georgia",
+                "font_size_percent": 125,
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#F04A88",

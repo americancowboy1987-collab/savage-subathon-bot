@@ -233,6 +233,7 @@ class SubathonStateTests(unittest.TestCase):
             "overlay": {
                 "color": "#12abEF",
                 "font": "Georgia",
+                "font_size_percent": 135,
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#123456",
@@ -248,6 +249,7 @@ class SubathonStateTests(unittest.TestCase):
             {
                 "color": "#12ABEF",
                 "font": "Georgia",
+                "font_size_percent": 135,
                 "gradient_enabled": True,
                 "gradient_top_color": "#FFFFFF",
                 "gradient_bottom_color": "#123456",
@@ -295,6 +297,14 @@ class SubathonStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.state.update_settings({
                 "overlay": {"outline_width": 6},
+            })
+        self.assertEqual(
+            self.state.snapshot()["settings"]["overlay"],
+            appearance,
+        )
+        with self.assertRaises(ValueError):
+            self.state.update_settings({
+                "overlay": {"font_size_percent": 201},
             })
         self.assertEqual(
             self.state.snapshot()["settings"]["overlay"],

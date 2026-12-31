@@ -35,6 +35,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "overlay": {
         "color": "#78A9FF",
         "font": "Impact",
+        "font_size_percent": 100,
         "gradient_enabled": False,
         "gradient_top_color": "#FFFFFF",
         "gradient_bottom_color": "#78A9FF",
@@ -149,6 +150,15 @@ class SubathonState:
             overlay_font = self._overlay_font(
                 saved_overlay.get("font", self.settings["overlay"]["font"])
             )
+            font_size_percent = self._bounded_int(
+                saved_overlay.get(
+                    "font_size_percent",
+                    self.settings["overlay"]["font_size_percent"],
+                ),
+                50,
+                200,
+                "overlay font size",
+            )
             gradient_enabled = saved_overlay.get(
                 "gradient_enabled", self.settings["overlay"]["gradient_enabled"]
             )
@@ -182,6 +192,7 @@ class SubathonState:
             )
             self.settings["overlay"]["color"] = overlay_color
             self.settings["overlay"]["font"] = overlay_font
+            self.settings["overlay"]["font_size_percent"] = font_size_percent
             self.settings["overlay"]["gradient_enabled"] = gradient_enabled
             self.settings["overlay"]["gradient_top_color"] = gradient_top_color
             self.settings["overlay"]["gradient_bottom_color"] = gradient_bottom_color
@@ -347,6 +358,10 @@ class SubathonState:
                 updated["overlay"]["color"] = self._overlay_color(overlay["color"])
             if "font" in overlay:
                 updated["overlay"]["font"] = self._overlay_font(overlay["font"])
+            if "font_size_percent" in overlay:
+                updated["overlay"]["font_size_percent"] = self._bounded_int(
+                    overlay["font_size_percent"], 50, 200, "overlay font size"
+                )
             if "gradient_enabled" in overlay:
                 if not isinstance(overlay["gradient_enabled"], bool):
                     raise ValueError("overlay gradient setting must be enabled or disabled.")

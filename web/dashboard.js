@@ -97,6 +97,7 @@ function renderTimer(timer, settings) {
     }
     form.elements.overlay_color.value = settings.overlay.color;
     form.elements.overlay_font.value = settings.overlay.font;
+    form.elements.overlay_font_size_percent.value = settings.overlay.font_size_percent;
     form.elements.overlay_gradient_enabled.checked = settings.overlay.gradient_enabled;
     form.elements.overlay_gradient_top_color.value = settings.overlay.gradient_top_color;
     form.elements.overlay_gradient_bottom_color.value = settings.overlay.gradient_bottom_color;
@@ -333,6 +334,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
       overlay: {
         color: form.elements.overlay_color.value,
         font: form.elements.overlay_font.value,
+        font_size_percent: valueAsInt(form, "overlay_font_size_percent"),
         gradient_enabled: form.elements.overlay_gradient_enabled.checked,
         gradient_top_color: form.elements.overlay_gradient_top_color.value,
         gradient_bottom_color: form.elements.overlay_gradient_bottom_color.value,
