@@ -1,9 +1,5 @@
 const timerElement = document.getElementById("overlay-timer");
-const statusElement = document.getElementById("overlay-status");
-const alertElement = document.getElementById("overlay-alert");
 const overlayElement = document.querySelector(".overlay");
-let latestState;
-let displayedAlertTime = 0;
 let loadedCustomFontUrl = "";
 
 function formatTime(seconds) {
@@ -15,7 +11,6 @@ function formatTime(seconds) {
 }
 
 function render(state) {
-  latestState = state;
   const appearance = state.settings.overlay;
   let font = overlayFontStacks[appearance.font] || overlayFontStacks.Impact;
   if (appearance.font === "custom" && state.custom_font_url) {
@@ -39,8 +34,6 @@ function render(state) {
     "--overlay-timer-font-size",
     `clamp(${68 * fontScale}px, ${14 * fontScale}vw, ${106 * fontScale}px)`,
   );
-  overlayElement.style.setProperty("--overlay-status-font-size", `${9 * fontScale}px`);
-  overlayElement.style.setProperty("--overlay-alert-font-size", `${12 * fontScale}px`);
   overlayElement.style.setProperty("--overlay-gradient-top", appearance.gradient_top_color);
   overlayElement.style.setProperty("--overlay-gradient-bottom", appearance.gradient_bottom_color);
   overlayElement.style.setProperty("--overlay-outline-color", appearance.outline_color);
@@ -48,17 +41,6 @@ function render(state) {
   overlayElement.classList.toggle("text-gradient", appearance.gradient_enabled === true);
   overlayElement.classList.toggle("text-outline", appearance.outline_enabled === true);
   timerElement.textContent = formatTime(state.timer.remaining_seconds);
-  statusElement.textContent = state.timer.running
-    ? `${state.streamer_name || "Streamer"} is on the clock`
-    : "Timer paused";
-  const event = state.latest_events?.[0];
-  if (event && event.created_at > displayedAlertTime) {
-    displayedAlertTime = event.created_at;
-    alertElement.textContent = `${event.user} · ${event.label} · +${formatTime(event.seconds_added)}`;
-    window.setTimeout(() => {
-      if (displayedAlertTime === event.created_at) alertElement.textContent = "";
-    }, 8000);
-  }
 }
 
 const overlayFontStacks = {
@@ -76,5 +58,4 @@ const stream = new EventSource(overlayPath);
 stream.onmessage = (event) => {
   try { render(JSON.parse(event.data)); } catch (error) { console.error("Bad state update", error); }
 };
-stream.onerror = () => { statusElement.textContent = "RECONNECTING TO CONTROL ROOM"; };
 fetch(statePath, { cache: "no-store" }).then((response) => response.json()).then(render);
