@@ -95,6 +95,19 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"raid cap (minutes)", response.data)
         self.assertIn(b"!addtime 5", response.data)
         self.assertIn(b'name="hype_train_2x_enabled" type="checkbox"', response.data)
+        for event_type in (
+            "follows",
+            "subscriptions",
+            "tier2_subscriptions",
+            "tier3_subscriptions",
+            "gift_subscriptions",
+            "bits",
+            "raids",
+        ):
+            self.assertIn(
+                f'name="hype_train_2x_{event_type}" type="checkbox"'.encode(),
+                response.data,
+            )
         self.assertIn(b"Hype Trains are detected automatically", response.data)
         self.assertIn(b'name="overlay_color" type="color"', response.data)
         self.assertIn(b'name="overlay_font"', response.data)

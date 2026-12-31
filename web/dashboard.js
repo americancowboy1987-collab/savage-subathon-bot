@@ -7,6 +7,15 @@ const formatTime = (seconds) => {
 };
 
 const byId = (id) => document.getElementById(id);
+const hypeTrainEventFields = {
+  follows: "hype_train_2x_follows",
+  subscriptions: "hype_train_2x_subscriptions",
+  tier2_subscriptions: "hype_train_2x_tier2_subscriptions",
+  tier3_subscriptions: "hype_train_2x_tier3_subscriptions",
+  gift_subscriptions: "hype_train_2x_gift_subscriptions",
+  bits: "hype_train_2x_bits",
+  raids: "hype_train_2x_raids",
+};
 const overlayFontStacks = {
   Impact: 'Impact, "Arial Narrow", sans-serif',
   Arial: "Arial, sans-serif",
@@ -113,6 +122,13 @@ function renderTimer(timer, settings) {
       !settings.overlay.outline_enabled,
     );
     form.elements.hype_train_2x_enabled.checked = settings.hype_train_2x_enabled;
+    for (const [eventType, fieldName] of Object.entries(hypeTrainEventFields)) {
+      form.elements[fieldName].checked = settings.hype_train_2x_events[eventType];
+    }
+    byId("hype-train-event-options").classList.toggle(
+      "hidden",
+      !settings.hype_train_2x_enabled,
+    );
   }
 }
 
@@ -171,11 +187,16 @@ function render(state) {
   renderConnection(state.connection);
   renderTimer(state.timer, state.settings);
   renderEvents(state.latest_events || []);
+  const hypeTrainEventsSelected = Object.values(
+    state.settings.hype_train_2x_events,
+  ).some(Boolean);
   byId("hype-train-status").textContent = state.hype_train_active
     ? state.settings.hype_train_2x_enabled
-      ? "Hype Train active — eligible Twitch events add 2× time."
+      ? hypeTrainEventsSelected
+        ? "Hype Train active — selected event types add 2× time."
+        : "Hype Train active — no event types are selected for 2×."
       : "Hype Train detected — the 2× setting is turned off."
-    : "No Hype Train is active. Eligible event time is normal.";
+    : "No Hype Train is active. Selected event time is normal.";
   if (state.profile) {
       const profileName = state.profile.display_name || state.profile.login;
       if (typeof profileName === "string" && profileName.trim()) {
@@ -314,6 +335,10 @@ byId("settings-form").addEventListener("submit", async (event) => {
     ]) {
       events[name] = form.elements[name].checked;
     }
+    const hypeTrainEvents = {};
+    for (const [eventType, fieldName] of Object.entries(hypeTrainEventFields)) {
+      hypeTrainEvents[eventType] = form.elements[fieldName].checked;
+    }
     const increments = {};
     for (const name of [
       "follow_seconds",
@@ -331,6 +356,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
       events,
       increments,
       hype_train_2x_enabled: form.elements.hype_train_2x_enabled.checked,
+      hype_train_2x_events: hypeTrainEvents,
       overlay: {
         color: form.elements.overlay_color.value,
         font: form.elements.overlay_font.value,
@@ -358,6 +384,9 @@ byId("settings-form").elements.overlay_gradient_enabled.addEventListener("change
 });
 byId("settings-form").elements.overlay_outline_enabled.addEventListener("change", (event) => {
   byId("overlay-outline-controls").classList.toggle("hidden", !event.currentTarget.checked);
+});
+byId("settings-form").elements.hype_train_2x_enabled.addEventListener("change", (event) => {
+  byId("hype-train-event-options").classList.toggle("hidden", !event.currentTarget.checked);
 });
 
 const stream = new EventSource("/events");

@@ -32,6 +32,15 @@ OVERLAY_FONTS = {"Impact", "Arial", "Georgia", "Verdana", "Courier New", "custom
 DEFAULT_SETTINGS: dict[str, Any] = {
     "start_seconds": 3600,
     "hype_train_2x_enabled": False,
+    "hype_train_2x_events": {
+        "follows": True,
+        "subscriptions": True,
+        "tier2_subscriptions": True,
+        "tier3_subscriptions": True,
+        "gift_subscriptions": True,
+        "bits": True,
+        "raids": True,
+    },
     "overlay": {
         "color": "#78A9FF",
         "font": "Impact",
@@ -125,6 +134,12 @@ class SubathonState:
             hype_train_2x_enabled = saved_settings.get("hype_train_2x_enabled")
             if isinstance(hype_train_2x_enabled, bool):
                 self.settings["hype_train_2x_enabled"] = hype_train_2x_enabled
+            saved_hype_train_events = saved_settings.get("hype_train_2x_events", {})
+            if isinstance(saved_hype_train_events, dict):
+                for name in self.settings["hype_train_2x_events"]:
+                    enabled = saved_hype_train_events.get(name)
+                    if isinstance(enabled, bool):
+                        self.settings["hype_train_2x_events"][name] = enabled
             for name in self.settings["events"]:
                 value = saved_settings.get("events", {}).get(name)
                 if isinstance(value, bool):
@@ -333,6 +348,14 @@ class SubathonState:
                 if not isinstance(data["hype_train_2x_enabled"], bool):
                     raise ValueError("hype_train_2x_enabled must be enabled or disabled.")
                 updated["hype_train_2x_enabled"] = data["hype_train_2x_enabled"]
+            hype_train_2x_events = data.get("hype_train_2x_events", {})
+            if not isinstance(hype_train_2x_events, dict):
+                raise ValueError("hype_train_2x_events must be an object.")
+            for name in updated["hype_train_2x_events"]:
+                if name in hype_train_2x_events:
+                    if not isinstance(hype_train_2x_events[name], bool):
+                        raise ValueError(f"{name} must be enabled or disabled.")
+                    updated["hype_train_2x_events"][name] = hype_train_2x_events[name]
             events = data.get("events", {})
             if not isinstance(events, dict):
                 raise ValueError("events must be an object.")
@@ -425,7 +448,9 @@ class SubathonState:
             self._save_locked()
         self._publish()
 
-    def add_event_time(self, seconds: int, label: str, user: str) -> None:
+    def add_event_time(
+        self, seconds: int, label: str, user: str, event_type: str
+    ) -> None:
         if seconds <= 0:
             return
         with self.lock:
@@ -433,6 +458,7 @@ class SubathonState:
                 2
                 if self.active_hype_train_id is not None
                 and self.settings["hype_train_2x_enabled"]
+                and self.settings["hype_train_2x_events"][event_type]
                 else 1
             )
             event_label = f"{label} (Hype Train 2×)" if multiplier == 2 else label
@@ -498,6 +524,7 @@ class SubathonState:
                 2
                 if self.active_hype_train_id is not None
                 and self.settings["hype_train_2x_enabled"]
+                and self.settings["hype_train_2x_events"]["follows"]
                 else 1
             )
             label = "New follower (Hype Train 2×)" if multiplier == 2 else "New follower"
@@ -577,6 +604,7 @@ def _record_subscription_event(state: SubathonState, event: Any) -> None:
         settings["increments"][increment_setting],
         label,
         getattr(event, "user_name", None) or "A viewer",
+        event_setting,
     )
 
 
@@ -594,7 +622,9 @@ def _record_gift_subscription_event(state: SubathonState, event: Any) -> None:
         settings["increments"]["gift_subscription_seconds"] * total,
         MAX_EVENT_SECONDS,
     )
-    state.add_event_time(seconds, f"{quantity}{tier_label}{noun}", giver)
+    state.add_event_time(
+        seconds, f"{quantity}{tier_label}{noun}", giver, "gift_subscriptions"
+    )
 
 
 def _record_follow_event(state: SubathonState, event: Any) -> bool:
@@ -726,6 +756,7 @@ class TwitchController:
                         seconds,
                         f"{bits:,} Bits",
                         getattr(event, "user_name", None) or "Anonymous",
+                        "bits",
                     )
 
             async def on_raid(data: Any) -> None:
@@ -742,7 +773,9 @@ class TwitchController:
                 )
                 if seconds:
                     raider = getattr(event, "from_broadcaster_user_name", None) or "Another streamer"
-                    self.state.add_event_time(seconds, f"Raid with {viewers:,} viewers", raider)
+                    self.state.add_event_time(
+                        seconds, f"Raid with {viewers:,} viewers", raider, "raids"
+                    )
 
             async def on_hype_train_begin_or_progress(data: Any) -> None:
                 train_id = getattr(data.event, "id", None)
