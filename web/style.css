@@ -116,6 +116,8 @@ select { min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border
 .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; }
 .form-footer .muted { margin: 0; }
 .live-dot { color: var(--blue); font-size: 9px; font-weight: 700; letter-spacing: .09em; }
+.activity-actions { display: flex; align-items: center; gap: 10px; }
+.activity-actions .button { min-height: 31px; padding: 0 10px; font-size: 10px; }
 .pending-event-panel { margin: 0 0 18px; padding: 14px; border: 1px solid rgba(255, 176, 120, .35); border-radius: 12px; background: rgba(145, 90, 38, .08); }
 .pending-event-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pending-event-heading .eyebrow { margin-bottom: 5px; color: #ffb078; }

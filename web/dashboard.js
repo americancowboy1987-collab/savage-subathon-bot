@@ -140,6 +140,7 @@ function renderTimer(timer, settings) {
 
 function renderEvents(events) {
   const list = byId("event-list");
+  byId("clear-events-button").disabled = events.length === 0;
   list.replaceChildren();
   if (!events.length) {
     const empty = document.createElement("p");
@@ -380,6 +381,16 @@ byId("add-time-button").addEventListener("click", async () => {
     await post("/api/timer/add", { seconds: minutes * 60 });
     await refresh();
     showToast(`${minutes} minute(s) added.`);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("clear-events-button").addEventListener("click", async () => {
+  try {
+    const result = await post("/api/events/clear");
+    await refresh();
+    showToast(result.cleared ? "Activity feed cleared." : "Activity feed is already empty.");
   } catch (error) {
     showToast(error.message);
   }

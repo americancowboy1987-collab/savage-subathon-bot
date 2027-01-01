@@ -53,4 +53,5 @@ The local app supports moderator and broadcaster `!pause`/`!resume` commands and
 - Bits add time proportionally to the configured Bits-to-minutes rate, including amounts below one configured unit; fractional seconds are rounded to the nearest second, with positive rewards having a one-second minimum.
 - Raids add time per viewer up to the configured per-raid cap, both entered in minutes.
 - When the subathon timer is paused, follows, subscriptions, gifted subscriptions, Bits, and raids wait in a persistent dashboard queue until approved or discarded. Approval adds time to the saved remaining time without starting the timer. The dashboard can approve events individually or all at once; stream status does not affect event queuing.
+- The Activity feed has a manual Clear feed button. Clearing it does not remove pending approval events.
 - A new event starts counting only after the timer is manually started.

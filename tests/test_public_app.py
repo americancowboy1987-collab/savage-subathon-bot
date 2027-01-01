@@ -92,6 +92,36 @@ class PublicAppTests(unittest.TestCase):
             )
             response.close()
 
+    def test_clear_live_feed_api_is_csrf_protected_and_account_scoped(self) -> None:
+        second_client = public_app.app.test_client()
+        self._sign_in(self.client, "1001", "csrf-one")
+        self._sign_in(second_client, "2002", "csrf-two")
+        first_state = public_app._get_state("1001")
+        second_state = public_app._get_state("2002")
+        first_state.add_time(60, "Manual time added")
+        first_state.add_event_time(30, "Bits", "Cheerer", "bits")
+        second_state.add_time(120, "Manual time added")
+
+        rejected = self.client.post(
+            "/api/events/clear",
+            base_url=self.base_url,
+            headers={"X-CSRF-Token": "invalid"},
+        )
+        cleared = self.client.post(
+            "/api/events/clear",
+            base_url=self.base_url,
+            headers={"X-CSRF-Token": "csrf-one"},
+        )
+
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(cleared.status_code, 200)
+        self.assertTrue(cleared.get_json()["cleared"])
+        self.assertEqual(first_state.snapshot()["latest_events"], [])
+        self.assertEqual(len(first_state.snapshot()["pending_events"]), 1)
+        self.assertEqual(len(second_state.snapshot()["latest_events"]), 1)
+        rejected.close()
+        cleared.close()
+
     def test_paused_event_queue_api_is_csrf_protected_and_account_scoped(self) -> None:
         second_client = public_app.app.test_client()
         self._sign_in(self.client, "1001", "csrf-one")
@@ -203,6 +233,7 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"!addtime 5", response.data)
         self.assertIn(b'name="hype_train_2x_enabled" type="checkbox"', response.data)
         self.assertIn(b'id="pending-event-panel"', response.data)
+        self.assertIn(b'id="clear-events-button"', response.data)
         self.assertIn(b"TIMER PAUSED", response.data)
         for event_type in (
             "follows",

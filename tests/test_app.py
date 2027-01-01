@@ -59,6 +59,20 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(approved["pending_events"], [])
         self.assertEqual(approved["latest_events"][0]["label"], "New subscription")
 
+    def test_clearing_live_feed_preserves_pending_approval_events(self) -> None:
+        self.state.add_time(60, "Manual time added")
+        self.state.add_event_time(30, "Bits", "Cheerer", "bits")
+
+        self.assertTrue(self.state.clear_live_feed())
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["latest_events"], [])
+        self.assertEqual(len(snapshot["pending_events"]), 1)
+        self.assertFalse(self.state.clear_live_feed())
+
+        restored = app.SubathonState(self.state_path)
+        self.assertEqual(restored.snapshot()["latest_events"], [])
+        self.assertEqual(len(restored.snapshot()["pending_events"]), 1)
+
     def test_twitch_event_is_added_immediately_while_timer_is_running(self) -> None:
         with patch.object(app.time, "time", return_value=1000):
             self.state.start()

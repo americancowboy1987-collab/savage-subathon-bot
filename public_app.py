@@ -623,6 +623,14 @@ def api_settings():
     return jsonify(ok=True)
 
 
+@app.post("/api/events/clear")
+def api_clear_live_feed():
+    user_id = _require_user_id()
+    _require_csrf()
+    cleared = _get_state(user_id).clear_live_feed()
+    return jsonify(ok=True, cleared=cleared)
+
+
 @app.post("/api/pending-events/approve-all")
 def api_approve_all_pending_events():
     user_id = _require_user_id()

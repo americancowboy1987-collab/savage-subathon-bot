@@ -506,6 +506,15 @@ class SubathonState:
             self._save_locked()
         self._publish()
 
+    def clear_live_feed(self) -> bool:
+        with self.lock:
+            if not self.latest_events:
+                return False
+            self.latest_events = []
+            self._save_locked()
+        self._publish()
+        return True
+
     def _record_event_time_locked(
         self, seconds: int, label: str, user: str, event_type: str
     ) -> bool:
@@ -1256,6 +1265,9 @@ class LocalRequestHandler(BaseHTTPRequestHandler):
                 seconds = SubathonState._bounded_int(body.get("seconds"), 1, MAX_EVENT_SECONDS, "seconds")
                 STATE.add_time(seconds, "Manual time added")
                 self._send_json(200, {"ok": True})
+            elif path == "/api/events/clear":
+                cleared = STATE.clear_live_feed()
+                self._send_json(200, {"ok": True, "cleared": cleared})
             elif path == "/api/settings":
                 STATE.update_settings(body)
                 self._send_json(200, {"ok": True})
