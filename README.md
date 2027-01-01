@@ -50,7 +50,7 @@ The local app supports broadcaster-only `!pause`, `!resume`, and `!addtime <minu
 - In the public dashboard, customize the OBS overlay accent color, font, and text size (including the paused status and alerts), enable a vertical top-to-bottom text gradient or text outline, or upload one custom TTF, OTF, WOFF, or WOFF2 font file up to 5 MB per Twitch account.
 - Follow time is awarded once per Twitch user ID and remembered across restarts. Twitch follow history from before this tracking is enabled cannot be identified retroactively.
 - Tier 1, Tier 2, and Tier 3 subscriptions are labeled separately; gifted subscriptions are counted from Twitch gift events and attributed to the gifter when Twitch provides a name.
-- Bits add time in configured minute units per 100 Bits.
+- Bits add time proportionally to the configured Bits-to-minutes rate, including amounts below one configured unit; fractional seconds are rounded to the nearest second, with positive rewards having a one-second minimum.
 - Raids add time per viewer up to the configured per-raid cap, both entered in minutes.
 - Events received while paused add to the saved remaining time but do not start the timer.
 - A new event starts counting only after the timer is manually started.

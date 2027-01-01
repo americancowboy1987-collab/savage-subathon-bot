@@ -653,6 +653,28 @@ def _record_gift_subscription_event(state: SubathonState, event: Any) -> None:
     state.add_event_time(seconds, f"{quantity}{tier_label}{noun}", giver, event_setting)
 
 
+def _record_cheer_event(state: SubathonState, event: Any) -> None:
+    settings = state.snapshot()["settings"]
+    if not settings["events"]["bits"]:
+        return
+    bits = max(0, int(getattr(event, "bits", 0) or 0))
+    increments = settings["increments"]
+    seconds_per_unit = increments["bits_seconds_per_unit"]
+    if bits == 0 or seconds_per_unit == 0:
+        return
+    bits_per_unit = increments["bits_per_unit"]
+    proportional_seconds = (
+        bits * seconds_per_unit + bits_per_unit // 2
+    ) // bits_per_unit
+    seconds = min(max(1, proportional_seconds), MAX_EVENT_SECONDS)
+    state.add_event_time(
+        seconds,
+        f"{bits:,} Bits",
+        getattr(event, "user_name", None) or "Anonymous",
+        "bits",
+    )
+
+
 def _record_follow_event(state: SubathonState, event: Any) -> bool:
     follower_id = getattr(event, "user_id", None)
     if not isinstance(follower_id, str) or not follower_id:
@@ -769,21 +791,7 @@ class TwitchController:
                 _record_gift_subscription_event(self.state, data.event)
 
             async def on_cheer(data: Any) -> None:
-                settings = self.state.snapshot()["settings"]
-                if not settings["events"]["bits"]:
-                    return
-                event = data.event
-                bits = max(0, int(getattr(event, "bits", 0) or 0))
-                increments = settings["increments"]
-                units = bits // increments["bits_per_unit"]
-                seconds = min(units * increments["bits_seconds_per_unit"], MAX_EVENT_SECONDS)
-                if seconds:
-                    self.state.add_event_time(
-                        seconds,
-                        f"{bits:,} Bits",
-                        getattr(event, "user_name", None) or "Anonymous",
-                        "bits",
-                    )
+                _record_cheer_event(self.state, data.event)
 
             async def on_raid(data: Any) -> None:
                 settings = self.state.snapshot()["settings"]

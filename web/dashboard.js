@@ -316,13 +316,22 @@ byId("logout-button").addEventListener("click", async () => {
 });
 
 byId("start-button").addEventListener("click", async () => {
-  try { await post("/api/timer/start"); } catch (error) { showToast(error.message); }
+  try {
+    await post("/api/timer/start");
+    await refresh();
+  } catch (error) { showToast(error.message); }
 });
 byId("pause-button").addEventListener("click", async () => {
-  try { await post("/api/timer/pause"); } catch (error) { showToast(error.message); }
+  try {
+    await post("/api/timer/pause");
+    await refresh();
+  } catch (error) { showToast(error.message); }
 });
 byId("reset-button").addEventListener("click", async () => {
-  try { await post("/api/timer/reset"); } catch (error) { showToast(error.message); }
+  try {
+    await post("/api/timer/reset");
+    await refresh();
+  } catch (error) { showToast(error.message); }
 });
 byId("add-time-button").addEventListener("click", async () => {
   try {
@@ -331,6 +340,7 @@ byId("add-time-button").addEventListener("click", async () => {
       throw new Error("Choose a whole number of minutes from 1 to 1440.");
     }
     await post("/api/timer/add", { seconds: minutes * 60 });
+    await refresh();
     showToast(`${minutes} minute(s) added.`);
   } catch (error) {
     showToast(error.message);

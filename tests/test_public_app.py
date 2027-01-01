@@ -71,6 +71,27 @@ class PublicAppTests(unittest.TestCase):
         self.assertEqual(first_state["features"], {"custom_fonts": True})
         self.assertNotEqual(first_state["overlay_url"], second_state["overlay_url"])
 
+    def test_timer_controls_change_state_without_saving_rules(self) -> None:
+        self._sign_in(self.client, "1001", "csrf-one")
+
+        for action, expected_running in (
+            ("start", True),
+            ("pause", False),
+            ("reset", False),
+        ):
+            response = self.client.post(
+                f"/api/timer/{action}",
+                base_url=self.base_url,
+                headers={"X-CSRF-Token": "csrf-one"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                self.client.get("/api/state", base_url=self.base_url)
+                .get_json()["timer"]["running"],
+                expected_running,
+            )
+            response.close()
+
     def test_dashboard_uses_minutes_and_has_no_youtube_controls(self) -> None:
         self._sign_in(self.client, "1001", "csrf-one")
 
@@ -136,6 +157,11 @@ class PublicAppTests(unittest.TestCase):
         self.assertIn(b"form.elements.start_minutes.value", script.data)
         self.assertIn(b"form.elements.start_seconds.value", script.data)
         self.assertIn(b"hours * 3600 + minutes * 60 + seconds", script.data)
+        for action in ("start", "pause", "reset"):
+            self.assertIn(
+                f'await post("/api/timer/{action}");\n    await refresh();'.encode(),
+                script.data.replace(b"\r\n", b"\n"),
+            )
         time_increment_fields = script.data.split(
             b"const timeIncrementFields = new Set([", 1
         )[1].split(b"]);", 1)[0]

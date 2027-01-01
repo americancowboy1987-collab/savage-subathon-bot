@@ -134,6 +134,45 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["latest_events"][1]["seconds_added"], 240)
         self.assertTrue(all(event["user"] == "Gifter" for event in snapshot["latest_events"]))
 
+    def test_bits_time_scales_proportionally_for_any_positive_cheer_amount(self) -> None:
+        self.state.update_settings({
+            "increments": {
+                "bits_per_unit": 100,
+                "bits_seconds_per_unit": 60,
+            },
+        })
+
+        for bits in (50, 150, 1):
+            app._record_cheer_event(
+                self.state,
+                SimpleNamespace(bits=bits, user_name="Cheerer"),
+            )
+
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3721)
+        self.assertEqual(
+            [event["seconds_added"] for event in snapshot["latest_events"]],
+            [1, 90, 30],
+        )
+        self.assertEqual(
+            [event["label"] for event in snapshot["latest_events"]],
+            ["1 Bits", "150 Bits", "50 Bits"],
+        )
+
+    def test_bits_event_can_be_disabled_or_configured_for_zero_time(self) -> None:
+        cheer = SimpleNamespace(bits=100, user_name="Cheerer")
+        self.state.update_settings({"events": {"bits": False}})
+        app._record_cheer_event(self.state, cheer)
+        self.state.update_settings({
+            "events": {"bits": True},
+            "increments": {"bits_seconds_per_unit": 0},
+        })
+        app._record_cheer_event(self.state, cheer)
+
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3600)
+        self.assertEqual(snapshot["latest_events"], [])
+
     def test_hype_train_can_select_tier_two_gifted_subs_separately(self) -> None:
         self.state.update_settings({
             "hype_train_2x_enabled": True,

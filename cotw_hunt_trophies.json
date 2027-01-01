@@ -1,0 +1,230 @@
+{
+  "savage_wolf87": {
+    "juicybigpapax": {
+      "display_name": "juicybigpapax",
+      "points": 375,
+      "hunts": 2,
+      "great_ones": 0,
+      "super_rares": 1,
+      "diamonds": 1,
+      "golds": 0,
+      "silvers": 1,
+      "bronzes": 0,
+      "rare_furs": 1,
+      "best_trophy": {
+        "animal": "Fallow Deer",
+        "icon": "🦌",
+        "medal": "💎 DIAMOND",
+        "rarity": "🔴 Rare",
+        "fur": "Piebald",
+        "score": 259.38,
+        "score_ratio": 1.0375615024600984,
+        "reserve": "Hirschfelden",
+        "channel": "savage_wolf87",
+        "is_great_one": false,
+        "is_super_rare": true
+      },
+      "recent_harvests": [
+        {
+          "animal": "Black Grouse",
+          "icon": "🐓",
+          "medal": "🥈 Silver",
+          "rarity": "🟤 Common",
+          "fur": "Dark",
+          "score": 88.09,
+          "score_ratio": 0.7340833333333333,
+          "reserve": "Revontuli Coast",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        },
+        {
+          "animal": "Fallow Deer",
+          "icon": "🦌",
+          "medal": "💎 DIAMOND",
+          "rarity": "🔴 Rare",
+          "fur": "Piebald",
+          "score": 259.38,
+          "score_ratio": 1.0375615024600984,
+          "reserve": "Hirschfelden",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": true
+        }
+      ]
+    },
+    "tk_boomer": {
+      "display_name": "tk_Boomer",
+      "points": 450,
+      "hunts": 2,
+      "great_ones": 0,
+      "super_rares": 1,
+      "diamonds": 1,
+      "golds": 1,
+      "silvers": 0,
+      "bronzes": 0,
+      "rare_furs": 2,
+      "best_trophy": {
+        "animal": "Fallow Deer",
+        "icon": "🦌",
+        "medal": "💎 DIAMOND",
+        "rarity": "🟣 Very Rare",
+        "fur": "Albino",
+        "score": 252.08,
+        "score_ratio": 1.0083603344133765,
+        "reserve": "Hirschfelden",
+        "channel": "savage_wolf87",
+        "is_great_one": false,
+        "is_super_rare": true
+      },
+      "recent_harvests": [
+        {
+          "animal": "Whitetail Deer",
+          "icon": "🦌",
+          "medal": "🥇 Gold",
+          "rarity": "🔴 Rare",
+          "fur": "Piebald",
+          "score": 238.85,
+          "score_ratio": 0.9363361950684072,
+          "reserve": "Mississippi Acres Preserve",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        },
+        {
+          "animal": "Fallow Deer",
+          "icon": "🦌",
+          "medal": "💎 DIAMOND",
+          "rarity": "🟣 Very Rare",
+          "fur": "Albino",
+          "score": 252.08,
+          "score_ratio": 1.0083603344133765,
+          "reserve": "Hirschfelden",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": true
+        }
+      ]
+    },
+    "phoenixwindsong": {
+      "display_name": "PhoenixWindsong",
+      "points": 100,
+      "hunts": 1,
+      "great_ones": 0,
+      "super_rares": 0,
+      "diamonds": 0,
+      "golds": 1,
+      "silvers": 0,
+      "bronzes": 0,
+      "rare_furs": 1,
+      "best_trophy": {
+        "animal": "Whitetail Deer",
+        "icon": "🦌",
+        "medal": "🥇 Gold",
+        "rarity": "🔴 Rare",
+        "fur": "Piebald",
+        "score": 249.24,
+        "score_ratio": 0.9770669175585088,
+        "reserve": "Mississippi Acres Preserve",
+        "channel": "savage_wolf87",
+        "is_great_one": false,
+        "is_super_rare": false
+      },
+      "recent_harvests": [
+        {
+          "animal": "Whitetail Deer",
+          "icon": "🦌",
+          "medal": "🥇 Gold",
+          "rarity": "🔴 Rare",
+          "fur": "Piebald",
+          "score": 249.24,
+          "score_ratio": 0.9770669175585088,
+          "reserve": "Mississippi Acres Preserve",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        }
+      ]
+    },
+    "savvyjohn555": {
+      "display_name": "savvyjohn555",
+      "points": 100,
+      "hunts": 1,
+      "great_ones": 0,
+      "super_rares": 0,
+      "diamonds": 0,
+      "golds": 1,
+      "silvers": 0,
+      "bronzes": 0,
+      "rare_furs": 1,
+      "best_trophy": {
+        "animal": "Coyote",
+        "icon": "🦊",
+        "medal": "🥇 Gold",
+        "rarity": "🔴 Rare",
+        "fur": "Piebald",
+        "score": 50.08,
+        "score_ratio": 0.8806048883418323,
+        "reserve": "Rancho Del Arroyo",
+        "channel": "savage_wolf87",
+        "is_great_one": false,
+        "is_super_rare": false
+      },
+      "recent_harvests": [
+        {
+          "animal": "Coyote",
+          "icon": "🦊",
+          "medal": "🥇 Gold",
+          "rarity": "🔴 Rare",
+          "fur": "Piebald",
+          "score": 50.08,
+          "score_ratio": 0.8806048883418323,
+          "reserve": "Rancho Del Arroyo",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        }
+      ]
+    },
+    "whateverpark375": {
+      "display_name": "whateverpark375",
+      "points": 25,
+      "hunts": 1,
+      "great_ones": 0,
+      "super_rares": 0,
+      "diamonds": 0,
+      "golds": 0,
+      "silvers": 1,
+      "bronzes": 0,
+      "rare_furs": 0,
+      "best_trophy": {
+        "animal": "Hog Deer",
+        "icon": "🦌",
+        "medal": "🥈 Silver",
+        "rarity": "🟤 Common",
+        "fur": "Dark Spotted",
+        "score": 86.78,
+        "score_ratio": 0.798490982701509,
+        "reserve": "Emerald Coast",
+        "channel": "savage_wolf87",
+        "is_great_one": false,
+        "is_super_rare": false
+      },
+      "recent_harvests": [
+        {
+          "animal": "Hog Deer",
+          "icon": "🦌",
+          "medal": "🥈 Silver",
+          "rarity": "🟤 Common",
+          "fur": "Dark Spotted",
+          "score": 86.78,
+          "score_ratio": 0.798490982701509,
+          "reserve": "Emerald Coast",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        }
+      ]
+    }
+  }
+}
