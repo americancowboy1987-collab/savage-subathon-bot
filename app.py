@@ -7,6 +7,7 @@ import os
 import queue
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -108,6 +109,7 @@ class SubathonState:
         self.active_hype_train_id: str | None = None
         self._hype_train_revision = 0
         self.latest_events: list[dict[str, Any]] = []
+        self.pending_events: list[dict[str, Any]] = []
         self.seen_follower_ids: set[str] = set()
         self.connection: dict[str, Any] = {
             "connected": False,
@@ -253,6 +255,25 @@ class SubathonState:
                 event for event in data.get("latest_events", [])
                 if isinstance(event, dict)
             ][:20]
+            saved_pending_events = data.get("pending_events", [])
+            if not isinstance(saved_pending_events, list):
+                raise ValueError("saved pending events must be a list.")
+            self.pending_events = []
+            for event in saved_pending_events:
+                if (
+                    not isinstance(event, dict)
+                    or not isinstance(event.get("id"), str)
+                    or not event["id"]
+                    or not isinstance(event.get("label"), str)
+                    or not isinstance(event.get("user"), str)
+                    or isinstance(event.get("seconds_added"), bool)
+                    or not isinstance(event.get("seconds_added"), int)
+                    or not 1 <= event["seconds_added"] <= MAX_EVENT_SECONDS
+                    or isinstance(event.get("created_at"), bool)
+                    or not isinstance(event.get("created_at"), (int, float))
+                ):
+                    raise ValueError("saved pending event has an invalid format.")
+                self.pending_events.append(event)
             seen_followers = data.get("seen_follower_ids", [])
             if not isinstance(seen_followers, list) or any(
                 not isinstance(user_id, str) or not user_id
@@ -310,6 +331,7 @@ class SubathonState:
                 "ends_at": self.ends_at,
             },
             "latest_events": self.latest_events[:20],
+            "pending_events": self.pending_events,
             "seen_follower_ids": sorted(self.seen_follower_ids),
         }
         temporary = self.path.with_suffix(".tmp")
@@ -340,6 +362,7 @@ class SubathonState:
                 "settings": json.loads(json.dumps(self.settings)),
                 "hype_train_active": self.active_hype_train_id is not None,
                 "latest_events": list(self.latest_events),
+                "pending_events": json.loads(json.dumps(self.pending_events)),
                 "connection": json.loads(json.dumps(self.connection)),
             }
 
@@ -478,19 +501,88 @@ class SubathonState:
         if seconds <= 0:
             return
         with self.lock:
-            multiplier = (
-                2
-                if self.active_hype_train_id is not None
-                and self.settings["hype_train_2x_enabled"]
-                and self.settings["hype_train_2x_events"][event_type]
-                else 1
-            )
-            event_label = f"{label} (Hype Train 2×)" if multiplier == 2 else label
-            seconds_added = self._add_time_locked(seconds * multiplier, event_label, user)
-            if not seconds_added:
+            if not self._record_event_time_locked(seconds, label, user, event_type):
                 return
             self._save_locked()
         self._publish()
+
+    def _record_event_time_locked(
+        self, seconds: int, label: str, user: str, event_type: str
+    ) -> bool:
+        self._remaining_locked()
+        multiplier = (
+            2
+            if self.active_hype_train_id is not None
+            and self.settings["hype_train_2x_enabled"]
+            and self.settings["hype_train_2x_events"][event_type]
+            else 1
+        )
+        event_label = f"{label} (Hype Train 2×)" if multiplier == 2 else label
+        seconds_added = min(seconds * multiplier, MAX_EVENT_SECONDS)
+        if not self.running:
+            self.pending_events.insert(0, {
+                "id": uuid.uuid4().hex,
+                "label": event_label,
+                "user": user,
+                "seconds_added": seconds_added,
+                "created_at": time.time(),
+            })
+            return True
+        return bool(self._add_time_locked(seconds_added, event_label, user))
+
+    def approve_pending_event(self, event_id: str) -> bool:
+        with self.lock:
+            index = next(
+                (
+                    index for index, event in enumerate(self.pending_events)
+                    if event["id"] == event_id
+                ),
+                None,
+            )
+            if index is None:
+                return False
+            event = self.pending_events[index]
+            if not self._add_time_locked(
+                event["seconds_added"], event["label"], event["user"]
+            ):
+                return False
+            self.pending_events.pop(index)
+            self._save_locked()
+        self._publish()
+        return True
+
+    def discard_pending_event(self, event_id: str) -> bool:
+        with self.lock:
+            index = next(
+                (
+                    index for index, event in enumerate(self.pending_events)
+                    if event["id"] == event_id
+                ),
+                None,
+            )
+            if index is None:
+                return False
+            self.pending_events.pop(index)
+            self._save_locked()
+        self._publish()
+        return True
+
+    def approve_all_pending_events(self) -> int:
+        approved = 0
+        with self.lock:
+            while self.pending_events:
+                event = self.pending_events[0]
+                if not self._add_time_locked(
+                    event["seconds_added"], event["label"], event["user"]
+                ):
+                    break
+                self.pending_events.pop(0)
+                approved += 1
+            if approved:
+                self._save_locked()
+        if approved:
+            self._publish()
+        return approved
 
     def set_hype_train_active(self, train_id: str | None) -> None:
         if train_id is not None and (not isinstance(train_id, str) or not train_id):
@@ -544,19 +636,15 @@ class SubathonState:
             if user_id in self.seen_follower_ids:
                 return False
             self.seen_follower_ids.add(user_id)
-            multiplier = (
-                2
-                if self.active_hype_train_id is not None
-                and self.settings["hype_train_2x_enabled"]
-                and self.settings["hype_train_2x_events"]["follows"]
-                else 1
-            )
-            label = "New follower (Hype Train 2×)" if multiplier == 2 else "New follower"
-            seconds_added = self._add_time_locked(
-                seconds * multiplier, label, user_name
+            recorded = (
+                self._record_event_time_locked(
+                    seconds, "New follower", user_name, "follows"
+                )
+                if seconds > 0
+                else False
             )
             self._save_locked()
-        if seconds_added:
+        if recorded:
             self._publish()
         return True
 

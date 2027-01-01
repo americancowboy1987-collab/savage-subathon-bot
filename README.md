@@ -52,5 +52,5 @@ The local app supports broadcaster-only `!pause`, `!resume`, and `!addtime <minu
 - Tier 1, Tier 2, and Tier 3 subscriptions are labeled separately; gifted subscriptions are counted from Twitch gift events and attributed to the gifter when Twitch provides a name.
 - Bits add time proportionally to the configured Bits-to-minutes rate, including amounts below one configured unit; fractional seconds are rounded to the nearest second, with positive rewards having a one-second minimum.
 - Raids add time per viewer up to the configured per-raid cap, both entered in minutes.
-- Events received while paused add to the saved remaining time but do not start the timer.
+- When the subathon timer is paused, follows, subscriptions, gifted subscriptions, Bits, and raids wait in a persistent dashboard queue until approved or discarded. Approval adds time to the saved remaining time without starting the timer. The dashboard can approve events individually or all at once; stream status does not affect event queuing.
 - A new event starts counting only after the timer is manually started.

@@ -14,7 +14,7 @@
         <span><strong>SAVAGE</strong><small>SUBATHON CONTROL</small></span>
       </a>
       <div class="top-actions">
-        <span id="connection-pill" class="pill offline">TWITCH OFFLINE</span>
+        <span id="connection-pill" class="pill offline">TWITCH DISCONNECTED</span>
         <a id="overlay-link" class="button button-quiet" href="#" target="_blank" rel="noreferrer">Open OBS overlay ↗</a>
         <button id="logout-button" class="button button-quiet" type="button">Sign out</button>
       </div>
@@ -248,6 +248,17 @@
           </div>
           <span class="live-dot">● LIVE</span>
         </div>
+        <section id="pending-event-panel" class="pending-event-panel hidden" aria-live="polite">
+          <div class="pending-event-heading">
+            <div>
+              <p class="eyebrow">TIMER PAUSED</p>
+              <h3>Events awaiting approval <span id="pending-event-count"></span></h3>
+            </div>
+            <button id="approve-all-pending" class="button button-primary" type="button">Approve all</button>
+          </div>
+          <p class="muted">These events have not added time yet. Approve an event to add its time, or discard it.</p>
+          <div id="pending-event-list" class="pending-event-list"></div>
+        </section>
         <div id="event-list" class="event-list"><p class="empty-state">No events yet. Connect your channel to start listening.</p></div>
       </section>
     </div>

@@ -623,6 +623,38 @@ def api_settings():
     return jsonify(ok=True)
 
 
+@app.post("/api/pending-events/approve-all")
+def api_approve_all_pending_events():
+    user_id = _require_user_id()
+    _require_csrf()
+    state = _get_state(user_id)
+    approved = state.approve_all_pending_events()
+    remaining = len(state.snapshot()["pending_events"])
+    if remaining and not approved:
+        return jsonify(error="The timer is full; pending events remain in the queue."), 409
+    return jsonify(ok=True, approved=approved)
+
+
+@app.post("/api/pending-events/<event_id>/approve")
+def api_approve_pending_event(event_id: str):
+    user_id = _require_user_id()
+    _require_csrf()
+    if _get_state(user_id).approve_pending_event(event_id):
+        return jsonify(ok=True)
+    return jsonify(
+        error="The event is no longer pending or the timer is full; it remains queued."
+    ), 409
+
+
+@app.post("/api/pending-events/<event_id>/discard")
+def api_discard_pending_event(event_id: str):
+    user_id = _require_user_id()
+    _require_csrf()
+    if not _get_state(user_id).discard_pending_event(event_id):
+        return jsonify(error="The event is no longer pending."), 404
+    return jsonify(ok=True)
+
+
 @app.post("/api/overlay/font")
 def api_upload_overlay_font():
     user_id = _require_user_id()

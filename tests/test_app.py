@@ -12,13 +12,19 @@ class SubathonStateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.state_path = Path(self.temp_dir.name) / "state.json"
+        self.clock_patch = patch.object(app.time, "time", return_value=1000)
+        self.clock_patch.start()
         self.state = app.SubathonState(self.state_path)
         self.previous_state = app.STATE
         app.STATE = self.state
 
     def tearDown(self) -> None:
         app.STATE = self.previous_state
+        self.clock_patch.stop()
         self.temp_dir.cleanup()
+
+    def _start_timer(self) -> None:
+        self.state.start()
 
     def test_timer_counts_down_pauses_and_persists(self) -> None:
         with patch.object(app.time, "time", return_value=1000):
@@ -31,14 +37,118 @@ class SubathonStateTests(unittest.TestCase):
         self.assertFalse(restored.snapshot()["timer"]["running"])
         self.assertEqual(restored.snapshot()["timer"]["remaining_seconds"], 3300)
 
-    def test_twitch_event_time_is_added_while_paused(self) -> None:
+    def test_manual_time_is_added_while_paused(self) -> None:
         self.state.add_time(120, "New subscription", "TestMember")
         snapshot = self.state.snapshot()
         self.assertFalse(snapshot["timer"]["running"])
         self.assertEqual(snapshot["timer"]["remaining_seconds"], 3720)
         self.assertEqual(snapshot["latest_events"][0]["label"], "New subscription")
 
+    def test_twitch_event_queues_while_paused_and_approval_does_not_resume_timer(self) -> None:
+        self.state.add_event_time(120, "New subscription", "TestMember", "subscriptions")
+
+        pending = self.state.snapshot()
+        self.assertFalse(pending["timer"]["running"])
+        self.assertEqual(pending["timer"]["remaining_seconds"], 3600)
+        self.assertEqual(len(pending["pending_events"]), 1)
+
+        self.assertTrue(self.state.approve_pending_event(pending["pending_events"][0]["id"]))
+        approved = self.state.snapshot()
+        self.assertFalse(approved["timer"]["running"])
+        self.assertEqual(approved["timer"]["remaining_seconds"], 3720)
+        self.assertEqual(approved["pending_events"], [])
+        self.assertEqual(approved["latest_events"][0]["label"], "New subscription")
+
+    def test_twitch_event_is_added_immediately_while_timer_is_running(self) -> None:
+        with patch.object(app.time, "time", return_value=1000):
+            self.state.start()
+            self.state.add_event_time(120, "New subscription", "TestMember", "subscriptions")
+
+            snapshot = self.state.snapshot()
+
+        self.assertTrue(snapshot["timer"]["running"])
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3720)
+        self.assertEqual(snapshot["pending_events"], [])
+
+    def test_all_twitch_event_types_queue_while_paused_and_can_be_approved(self) -> None:
+        self.state.update_settings({
+            "increments": {
+                "raid_seconds_per_viewer": 5,
+                "raid_max_seconds": 3600,
+            },
+        })
+        with patch.object(app.time, "time", return_value=1000):
+            follow = SimpleNamespace(user_id="12345", user_name="Follower")
+            app._record_follow_event(self.state, follow)
+            app._record_subscription_event(
+                self.state,
+                SimpleNamespace(is_gift=False, tier="1000", user_name="Subscriber"),
+            )
+            app._record_gift_subscription_event(
+                self.state,
+                SimpleNamespace(is_gift=True, total=2, tier="1000", user_name="Gifter"),
+            )
+            app._record_cheer_event(
+                self.state,
+                SimpleNamespace(bits=50, user_name="Cheerer"),
+            )
+            self.state.add_event_time(30, "Raid with 6 viewers", "Raider", "raids")
+
+            queued = self.state.snapshot()["pending_events"]
+            self.assertEqual(len(queued), 5)
+            self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
+            self.assertEqual(
+                [event["seconds_added"] for event in queued],
+                [30, 30, 1200, 600, 60],
+            )
+
+            restored = app.SubathonState(self.state_path)
+            self.assertEqual(restored.snapshot()["pending_events"], queued)
+            self.assertFalse(app._record_follow_event(restored, follow))
+            self.assertEqual(restored.approve_all_pending_events(), 5)
+            snapshot = restored.snapshot()
+
+        self.assertFalse(snapshot["timer"]["running"])
+        self.assertEqual(snapshot["pending_events"], [])
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 5520)
+        self.assertEqual(len(snapshot["latest_events"]), 5)
+
+    def test_paused_queue_supports_individual_approval_and_discard(self) -> None:
+        self.state.add_event_time(60, "New subscription", "Subscriber", "subscriptions")
+        self.state.add_event_time(30, "Bits", "Cheerer", "bits")
+        first, second = self.state.snapshot()["pending_events"]
+
+        self.assertTrue(self.state.discard_pending_event(first["id"]))
+        self.assertTrue(self.state.approve_pending_event(second["id"]))
+        self.assertFalse(self.state.approve_pending_event(second["id"]))
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["pending_events"], [])
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3660)
+        self.assertEqual(snapshot["latest_events"][0]["label"], "New subscription")
+
+    def test_events_process_normally_while_timer_is_running(self) -> None:
+        with patch.object(app.time, "time", return_value=1000):
+            self.state.start()
+            self.state.add_event_time(60, "New subscription", "Subscriber", "subscriptions")
+            self.state.add_event_time(30, "Bits", "Cheerer", "bits")
+
+            snapshot = self.state.snapshot()
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], 3690)
+        self.assertEqual(snapshot["pending_events"], [])
+
+    def test_pending_event_stays_queued_when_timer_is_full(self) -> None:
+        self.state.update_settings({"start_seconds": app.MAX_EVENT_SECONDS})
+        self.state.reset()
+        self.state.add_event_time(60, "New subscription", "Subscriber", "subscriptions")
+        event_id = self.state.snapshot()["pending_events"][0]["id"]
+
+        self.assertFalse(self.state.approve_pending_event(event_id))
+        snapshot = self.state.snapshot()
+        self.assertEqual(len(snapshot["pending_events"]), 1)
+        self.assertEqual(snapshot["timer"]["remaining_seconds"], app.MAX_EVENT_SECONDS)
+
     def test_follow_is_rewarded_only_once_and_persists_across_restart(self) -> None:
+        self._start_timer()
         event = SimpleNamespace(user_id="12345", user_name="FirstFollower")
         self.assertTrue(app._record_follow_event(self.state, event))
         self.assertFalse(app._record_follow_event(self.state, event))
@@ -60,6 +170,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 3600)
 
     def test_tier_two_and_three_subscriptions_are_labeled_correctly(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "increments": {
                 "tier2_subscription_seconds": 120,
@@ -88,6 +199,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertTrue(all(event["user"] == "Subscriber" for event in events))
 
     def test_gifted_subscriptions_are_counted_once_with_gifter_and_tier(self) -> None:
+        self._start_timer()
         event = SimpleNamespace(
             is_gift=True,
             total=3,
@@ -104,6 +216,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["latest_events"][0]["user"], "GiftGiver")
 
     def test_tier_two_and_three_gifted_subs_have_separate_settings(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "increments": {
                 "tier2_gift_subscription_seconds": 120,
@@ -135,6 +248,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertTrue(all(event["user"] == "Gifter" for event in snapshot["latest_events"]))
 
     def test_bits_time_scales_proportionally_for_any_positive_cheer_amount(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "increments": {
                 "bits_per_unit": 100,
@@ -174,6 +288,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(snapshot["latest_events"], [])
 
     def test_hype_train_can_select_tier_two_gifted_subs_separately(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "hype_train_2x_enabled": True,
             "hype_train_2x_events": {
@@ -226,6 +341,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(settings["increments"]["tier3_gift_subscription_seconds"], 900)
 
     def test_tier_subscription_events_can_be_disabled_independently(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "events": {"tier2_subscriptions": False},
         })
@@ -242,6 +358,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertEqual(self.state.snapshot()["timer"]["remaining_seconds"], 4200)
 
     def test_hype_train_doubles_twitch_events_only_while_active_and_enabled(self) -> None:
+        self._start_timer()
         self.state.update_settings({"hype_train_2x_enabled": True})
         self.state.set_hype_train_active("train-1")
 
@@ -269,6 +386,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertFalse(snapshot["hype_train_active"])
 
     def test_hype_train_multiplier_can_be_selected_per_event_type(self) -> None:
+        self._start_timer()
         self.state.update_settings({
             "hype_train_2x_enabled": True,
             "hype_train_2x_events": {
@@ -325,6 +443,7 @@ class SubathonStateTests(unittest.TestCase):
         self.assertFalse(restored.snapshot()["hype_train_active"])
 
     def test_follow_time_is_doubled_during_enabled_hype_train(self) -> None:
+        self._start_timer()
         self.state.update_settings({"hype_train_2x_enabled": True})
         self.state.set_hype_train_active("train-1")
 

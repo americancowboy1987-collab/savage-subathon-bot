@@ -66,7 +66,7 @@ async function post(path, body = {}) {
 function renderConnection(connection) {
   const pill = byId("connection-pill");
   const connected = Boolean(connection.connected);
-  pill.textContent = connected ? "TWITCH CONNECTED" : "TWITCH OFFLINE";
+  pill.textContent = connected ? "TWITCH CONNECTED" : "TWITCH DISCONNECTED";
   pill.className = `pill ${connected ? "online" : "offline"}`;
   byId("connection-title").textContent = connection.username ? `@${connection.username}` : connection.status;
   byId("connection-detail").textContent = connection.status;
@@ -176,6 +176,43 @@ function renderEvents(events) {
   }
 }
 
+function renderPendingEvents(events) {
+  const panel = byId("pending-event-panel");
+  const list = byId("pending-event-list");
+  panel.classList.toggle("hidden", events.length === 0);
+  byId("pending-event-count").textContent = `(${events.length})`;
+  byId("approve-all-pending").disabled = events.length === 0;
+  list.replaceChildren();
+  for (const event of events) {
+    const row = document.createElement("div");
+    row.className = "pending-event-item";
+    const copy = document.createElement("span");
+    copy.className = "pending-event-copy";
+    const label = document.createElement("strong");
+    label.textContent = `${event.user || "Viewer"} · ${event.label}`;
+    const details = document.createElement("small");
+    details.textContent = `${new Date(event.created_at * 1000).toLocaleString()} · +${formatTime(event.seconds_added)}`;
+    copy.append(label, details);
+    const actions = document.createElement("span");
+    actions.className = "pending-event-actions";
+    const approve = document.createElement("button");
+    approve.className = "button button-primary";
+    approve.type = "button";
+    approve.dataset.eventAction = "approve";
+    approve.dataset.eventId = event.id;
+    approve.textContent = "Approve";
+    const discard = document.createElement("button");
+    discard.className = "button button-quiet";
+    discard.type = "button";
+    discard.dataset.eventAction = "discard";
+    discard.dataset.eventId = event.id;
+    discard.textContent = "Discard";
+    actions.append(approve, discard);
+    row.append(copy, actions);
+    list.append(row);
+  }
+}
+
 function render(state) {
   csrfToken = state.csrf_token || csrfToken;
   if (state.features) {
@@ -193,6 +230,7 @@ function render(state) {
   renderConnection(state.connection);
   renderTimer(state.timer, state.settings);
   renderEvents(state.latest_events || []);
+  renderPendingEvents(state.pending_events || []);
   const hypeTrainEventsSelected = Object.values(
     state.settings.hype_train_2x_events,
   ).some(Boolean);
@@ -342,6 +380,31 @@ byId("add-time-button").addEventListener("click", async () => {
     await post("/api/timer/add", { seconds: minutes * 60 });
     await refresh();
     showToast(`${minutes} minute(s) added.`);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("approve-all-pending").addEventListener("click", async () => {
+  try {
+    const result = await post("/api/pending-events/approve-all");
+    await refresh();
+    showToast(`${result.approved} pending event(s) approved.`);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+byId("pending-event-list").addEventListener("click", async (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("button[data-event-action]");
+  if (!button) return;
+  const action = button.dataset.eventAction;
+  const eventId = encodeURIComponent(button.dataset.eventId);
+  try {
+    await post(`/api/pending-events/${eventId}/${action}`);
+    await refresh();
+    showToast(action === "approve" ? "Event approved and time added." : "Event discarded.");
   } catch (error) {
     showToast(error.message);
   }
