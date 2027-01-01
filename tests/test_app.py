@@ -473,26 +473,28 @@ class SubathonStateTests(unittest.TestCase):
     def test_broadcaster_chat_commands_are_owner_only(self) -> None:
         self.state.start()
 
-        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!pause", False))
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!subpause", False))
         self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!addtime 15", False))
         self.assertTrue(self.state.snapshot()["timer"]["running"])
-        self.assertTrue(app.apply_broadcaster_chat_command(self.state, " !PAUSE ", True))
+        self.assertTrue(app.apply_broadcaster_chat_command(self.state, " !SUBPAUSE ", True))
         self.assertFalse(self.state.snapshot()["timer"]["running"])
-        self.assertTrue(app.apply_broadcaster_chat_command(self.state, "!resume", True))
+        self.assertTrue(app.apply_broadcaster_chat_command(self.state, "!subresume", True))
         self.assertTrue(self.state.snapshot()["timer"]["running"])
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!pause", True))
+        self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!resume", True))
         self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!reset", True))
 
     def test_moderators_can_pause_and_resume_but_cannot_add_time(self) -> None:
         self.state.start()
         self.assertTrue(
             app.apply_broadcaster_chat_command(
-                self.state, "!pause", False, True
+                self.state, "!subpause", False, True
             )
         )
         self.assertFalse(self.state.snapshot()["timer"]["running"])
         self.assertTrue(
             app.apply_broadcaster_chat_command(
-                self.state, "!resume", False, True
+                self.state, "!subresume", False, True
             )
         )
         self.assertTrue(self.state.snapshot()["timer"]["running"])
@@ -509,7 +511,7 @@ class SubathonStateTests(unittest.TestCase):
         )
         self.assertFalse(
             app.apply_broadcaster_chat_command(
-                self.state, "!pause", False, False
+                self.state, "!subpause", False, False
             )
         )
 

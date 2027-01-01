@@ -1099,12 +1099,12 @@ def apply_broadcaster_chat_command(
     is_moderator: bool = False,
 ) -> bool:
     command = message.strip().casefold()
-    if command == "!pause":
+    if command == "!subpause":
         if not (is_broadcaster or is_moderator):
             return False
         state.pause()
         return True
-    elif command == "!resume":
+    elif command == "!subresume":
         if not (is_broadcaster or is_moderator):
             return False
         state.start()

@@ -108,15 +108,15 @@
     },
     "phoenixwindsong": {
       "display_name": "PhoenixWindsong",
-      "points": 100,
-      "hunts": 1,
+      "points": 200,
+      "hunts": 2,
       "great_ones": 0,
       "super_rares": 0,
       "diamonds": 0,
-      "golds": 1,
+      "golds": 2,
       "silvers": 0,
       "bronzes": 0,
-      "rare_furs": 1,
+      "rare_furs": 2,
       "best_trophy": {
         "animal": "Whitetail Deer",
         "icon": "🦌",
@@ -131,6 +131,19 @@
         "is_super_rare": false
       },
       "recent_harvests": [
+        {
+          "animal": "Antelope Jackrabbit",
+          "icon": "🐇",
+          "medal": "🥇 Gold",
+          "rarity": "🔴 Rare",
+          "fur": "Albino",
+          "score": 5.97,
+          "score_ratio": 0.943127962085308,
+          "reserve": "Rancho Del Arroyo",
+          "channel": "savage_wolf87",
+          "is_great_one": false,
+          "is_super_rare": false
+        },
         {
           "animal": "Whitetail Deer",
           "icon": "🦌",
