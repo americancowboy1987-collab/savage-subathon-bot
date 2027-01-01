@@ -911,16 +911,20 @@ class TwitchController:
 
             async def on_chat_message(data: Any) -> None:
                 event = data.event
+                is_channel_message = (
+                    getattr(event, "broadcaster_user_id", None) == self.user_id
+                )
                 is_broadcaster = (
                     getattr(event, "chatter_user_id", None) == self.user_id
-                    and getattr(event, "broadcaster_user_id", None) == self.user_id
+                    and is_channel_message
                 )
-                if is_broadcaster:
-                    apply_broadcaster_chat_command(
-                        self.state,
-                        getattr(getattr(event, "message", None), "text", ""),
-                        True,
-                    )
+                is_moderator = is_channel_message and _has_moderator_badge(event)
+                apply_broadcaster_chat_command(
+                    self.state,
+                    getattr(getattr(event, "message", None), "text", ""),
+                    is_broadcaster,
+                    is_moderator,
+                )
 
             subscriptions = [
                 ("follows", lambda: eventsub.listen_channel_follow_v2(
@@ -1074,30 +1078,43 @@ class TwitchController:
 CONTROLLER = TwitchController()
 
 
+def _has_moderator_badge(event: Any) -> bool:
+    badges = getattr(event, "badges", None) or []
+    return any(getattr(badge, "set_id", None) == "moderator" for badge in badges)
+
+
 def apply_broadcaster_chat_command(
-    state: SubathonState, message: str, is_broadcaster: bool
+    state: SubathonState,
+    message: str,
+    is_broadcaster: bool,
+    is_moderator: bool = False,
 ) -> bool:
-    if not is_broadcaster:
-        return False
     command = message.strip().casefold()
     if command == "!pause":
+        if not (is_broadcaster or is_moderator):
+            return False
         state.pause()
+        return True
     elif command == "!resume":
+        if not (is_broadcaster or is_moderator):
+            return False
         state.start()
-    else:
-        parts = command.split()
-        if (
-            len(parts) != 2
-            or parts[0] != "!addtime"
-            or not parts[1].isascii()
-            or not parts[1].isdecimal()
-            or len(parts[1]) > 4
-        ):
-            return False
-        minutes = int(parts[1])
-        if not 1 <= minutes <= MAX_EVENT_SECONDS // 60:
-            return False
-        state.add_time(minutes * 60, "Manual time added")
+        return True
+    if not is_broadcaster:
+        return False
+    parts = command.split()
+    if (
+        len(parts) != 2
+        or parts[0] != "!addtime"
+        or not parts[1].isascii()
+        or not parts[1].isdecimal()
+        or len(parts[1]) > 4
+    ):
+        return False
+    minutes = int(parts[1])
+    if not 1 <= minutes <= MAX_EVENT_SECONDS // 60:
+        return False
+    state.add_time(minutes * 60, "Manual time added")
     return True
 
 

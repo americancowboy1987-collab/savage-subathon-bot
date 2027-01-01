@@ -468,6 +468,48 @@ class SubathonStateTests(unittest.TestCase):
         self.assertTrue(self.state.snapshot()["timer"]["running"])
         self.assertFalse(app.apply_broadcaster_chat_command(self.state, "!reset", True))
 
+    def test_moderators_can_pause_and_resume_but_cannot_add_time(self) -> None:
+        self.state.start()
+        self.assertTrue(
+            app.apply_broadcaster_chat_command(
+                self.state, "!pause", False, True
+            )
+        )
+        self.assertFalse(self.state.snapshot()["timer"]["running"])
+        self.assertTrue(
+            app.apply_broadcaster_chat_command(
+                self.state, "!resume", False, True
+            )
+        )
+        self.assertTrue(self.state.snapshot()["timer"]["running"])
+        remaining = self.state.snapshot()["timer"]["remaining_seconds"]
+
+        self.assertFalse(
+            app.apply_broadcaster_chat_command(
+                self.state, "!addtime 15", False, True
+            )
+        )
+        self.assertEqual(
+            self.state.snapshot()["timer"]["remaining_seconds"],
+            remaining,
+        )
+        self.assertFalse(
+            app.apply_broadcaster_chat_command(
+                self.state, "!pause", False, False
+            )
+        )
+
+    def test_twitch_moderator_chat_badge_is_recognized(self) -> None:
+        moderator_message = SimpleNamespace(
+            badges=[SimpleNamespace(set_id="moderator")]
+        )
+        other_message = SimpleNamespace(
+            badges=[SimpleNamespace(set_id="subscriber")]
+        )
+
+        self.assertTrue(app._has_moderator_badge(moderator_message))
+        self.assertFalse(app._has_moderator_badge(other_message))
+
     def test_broadcaster_addtime_command_adds_minutes(self) -> None:
         with patch.object(app.time, "time", return_value=1000):
             self.state.start()
